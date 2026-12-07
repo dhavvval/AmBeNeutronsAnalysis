@@ -1,0 +1,32 @@
+run_name: mctune_repro_doran_notiltcontrol
+campaign: "MC tuning repro"
+description: >
+  Phase A4: his untilted per-type tune (QE 1.75; HM 1.25 WB 0.9 WM 1.1 ETEL 0.75 LUX 0.85, May 2025). AmBe only.
+  Port 4 MC in this sample sits at x=-75 (charge-weighted hitX -0.35 vs data +75): compare with --drop-x 75.
+  Selections reproduce prd_table extract_*.py (= his notebooks, quirks included).
+output_root: ambe_output
+inputs:
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/FullTankPMTGeometry.csv
+  ambe_data: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/neutron_candidates_v5.root
+  ambe_mc_dir: /exp/annie/data/users/doran/WCSim_AmBe_samples/BC_files/pmt_tilting_v1/NO_TILT_CONTROL_QE_1.75_HM1.25_WB0.9_WM1.1_ETEL0.75_LUX0.85
+cuts:
+  dead_mask: [416, 343, 358, 359, 408, 366]
+  skip_positions: [[0, 100, 102]]
+  flip_port4: true
+  ambe_mc:
+    pe_max: 70
+    cb_max: 0.4
+    t_min_ns: 2000
+    t_max_ns: 67000
+    latency_ns: 1101
+    single_cluster: true
+  michel_mc:
+    muon_pe_extract: [900, 4000]
+    michel_dt_ns: [200, 5000]
+  michel_ccb_max: 0.18
+  michel_muon_pe: [900, 3600]
+fit_params:
+  trials: 1000
+  seed: 12345
+  rng: shared
+  mask: masked

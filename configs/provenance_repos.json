@@ -1,6 +1,7 @@
 {
   "repos": {
     "WCSim": "/exp/annie/app/users/dajana/WCSim/WCSim",
+    "WCSim_tuning": "/exp/annie/app/users/dajana/WCSim/WCSim-tuning",
     "EB_BC_TA": "/exp/annie/app/users/dajana/EB_BC_TA",
     "EventBuild": "/exp/annie/app/users/dajana/EventBuild",
     "AmBeNeutronsAnalysis": "/exp/annie/app/users/dajana/AmBeNeutronsAnalysis",

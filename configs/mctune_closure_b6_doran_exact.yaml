@@ -1,0 +1,32 @@
+run_name: mctune_closure_b6_doran_exact
+campaign: "MC tuning repro"
+description: >
+  Phase B6 closure: our WCSim tuning build e7aa97d (tilt 0, angular CE 1, 5 LAPPDs), QEratio 1.50 + pmt_qe_type_doran_hm125.txt (HM/WM 1.25, clipped as in Doran's build),
+  1000 AmBe events at port5_z0, port1_z0, port5_zminus100, through Doran's own toolchain (MC_waveform_sim). Compare with his NO_TILTING sample.
+  Selections reproduce prd_table extract_*.py (= his notebooks, quirks included).
+output_root: ambe_output
+inputs:
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/FullTankPMTGeometry.csv
+  ambe_data: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/neutron_candidates_v5.root
+  ambe_mc_dir: /exp/annie/app/users/dajana/WCSim/build-tuning/closure/ntuples_doran_exact
+cuts:
+  dead_mask: [416, 343, 358, 359, 408, 366]
+  skip_positions: [[0, 100, 102]]
+  flip_port4: true
+  ambe_mc:
+    pe_max: 70
+    cb_max: 0.4
+    t_min_ns: 2000
+    t_max_ns: 67000
+    latency_ns: 1101
+    single_cluster: true
+  michel_mc:
+    muon_pe_extract: [900, 4000]
+    michel_dt_ns: [200, 5000]
+  michel_ccb_max: 0.18
+  michel_muon_pe: [900, 3600]
+fit_params:
+  trials: 1000
+  seed: 12345
+  rng: shared
+  mask: masked

@@ -1,0 +1,17 @@
+run_name: mctune_beamnoise_v1
+campaign: "MC tuning"
+description: >
+  Data-driven tank dark-noise overlay for the Michel / dirt-muon tuning MC: beam spills of Doran's 132 v1 runs
+  (EBV2_May_2025_data_v1, 4077-4809) that pass his data event cuts (extract_data.C) and have no tank cluster,
+  non-extended (~2 us) windows only. OverlayFile of DummyTriggerHitsOverlay for 2 us beam MC. NOT the Michel overlay:
+  Doran's Michel selection needs extended windows (see mctune_beamnoise_ext2_v1).
+output_root: ambe_output
+inputs:
+  run_list: /exp/annie/data/users/dajana/mc-tuning/beamdata/steven_v1_runs.list
+  beamcluster_dir: /pnfs/annie/persistent/processed/processingData_EBV2/BeamClusterTrees
+  image: /cvmfs/singularity.opensciencegrid.org/anniesoft/toolanalysis:latest
+  ta_repo: /exp/annie/app/users/dajana/EB_BC_TA_pr/full
+cuts:
+  extended: 0
+  max_clusters: 0
+  prescale: 40        # keep every 40th selected spill: ~4.7k per run, ~0.6M in all (MC Michel stage 2 ~0.4M events)

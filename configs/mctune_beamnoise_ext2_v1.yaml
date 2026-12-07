@@ -1,0 +1,18 @@
+run_name: mctune_beamnoise_ext2_v1
+campaign: "MC tuning"
+description: >
+  Data-driven tank dark-noise overlay for the Michel / dirt-muon tuning MC: forced extended (Extended == 2, ~70 us) beam
+  windows of Doran's 132 v1 runs (EBV2_May_2025_data_v1, 4077-4809) that pass his data event cuts (extract_data.C) and
+  have no tank cluster in the whole window. His Michel selection requires an extended readout (create_datasets.ipynb,
+  dirt(): EXT == 0 rejected) and takes Michels up to 5 us after the muon, so the 2 us windows of mctune_beamnoise_v1
+  do not cover it. OverlayFile of DummyTriggerHitsOverlay.
+output_root: ambe_output
+inputs:
+  run_list: /exp/annie/data/users/dajana/mc-tuning/beamdata/steven_v1_runs.list
+  beamcluster_dir: /pnfs/annie/persistent/processed/processingData_EBV2/BeamClusterTrees
+  image: /cvmfs/singularity.opensciencegrid.org/anniesoft/toolanalysis:latest
+  ta_repo: /exp/annie/app/users/dajana/EB_BC_TA_pr/full
+cuts:
+  extended: 2
+  max_clusters: 0
+  prescale: 1

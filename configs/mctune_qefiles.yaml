@@ -1,0 +1,9 @@
+run_name: mctune_qefiles
+campaign: "MC tuning"
+description: >
+  Per-PMT-type QE factor files for WCSim /WCSim/tuning/PMTwiseQEFile (line i = WCSim tube ID i).
+  Types from the v7 chankey -> WCSim ID map and FullTankPMTGeometry.csv.
+output_root: ambe_output
+inputs:
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/FullTankPMTGeometry.csv
+  chankey_map: /exp/annie/app/users/dajana/EB_BC_TA/configfiles/LoadWCSim/Chankey_WCSimID_v7.txt
