@@ -208,6 +208,71 @@ def extract_michel_mc(mc_dirs, lookups, cuts, max_files=None):
     return rec
 
 
+def extract_thru_data(path, lookups):
+    import uproot
+    fields = _fields(lookups)
+    rec = _blank(fields, ("ccb", "up_pe", "down_pe"))
+    with uproot.open(path) as f:
+        t = f["Muons"]
+        hPE, hID = t["hitPE"].array(), t["hitID"].array()
+        ccb = t["cluster_Qb"].array().to_numpy()
+        up, down = t["upsteam_pe"].array().to_numpy(), t["downstream_pe"].array().to_numpy()
+    for i in range(len(ccb)):
+        ids = np.asarray(hID[i]).astype(np.int64)
+        _append(rec, summarise_cluster(ids, hPE[i], lookups), fields, ccb=ccb[i], up_pe=up[i], down_pe=down[i])
+    return rec
+
+
+def extract_thru_mc(mc_dir, lookups):
+    """tuning_MC_Data_agreement.ipynb cell 16 selection (brightest-cluster quirk kept)."""
+    import uproot
+    fields = _fields(lookups)
+    rec = _blank(fields, ("ccb", "up_pe", "down_pe"))
+    files = sorted(f for f in os.listdir(mc_dir) if os.path.isfile(os.path.join(mc_dir, f)))
+    for count, fname in enumerate(files):
+        with uproot.open(os.path.join(mc_dir, fname)) as f:
+            T = f["phaseIITankClusterTree"]
+            CEN = T["eventNumber"].array().to_numpy()
+            CPE = T["clusterPE"].array().to_numpy()
+            CCB = T["clusterChargeBalance"].array().to_numpy()
+            CT = T["clusterTime"].array().to_numpy()
+            CN = T["clusterNumber"].array().to_numpy()
+            CH = T["clusterHits"].array().to_numpy()
+            Z1 = T["hitZ"].array()
+            PE1 = T["hitPE"].array()
+            ID1 = T["hitDetID"].array()
+            TMC = T["TankMRDCoinc"].array().to_numpy()
+            NV1 = T["NoVeto"].array().to_numpy()
+            Trig = f["phaseIITriggerTree"]
+            EN2 = Trig["eventNumber"].array().to_numpy()
+            NTRK = Trig["numMRDTracks"].array().to_numpy()
+            THRU = Trig["MRDThrough"].array()
+        ntrk = dict(zip(EN2, NTRK))
+        thru = dict(zip(EN2, (len(x) > 0 and bool(x[0]) for x in THRU)))
+        n_clusters = len(CEN)
+        for i in range(n_clusters):
+            if TMC[i] == 0 or ntrk.get(CEN[i], 0) != 1 or not thru.get(CEN[i], False):
+                continue
+            if NV1[i] == 1 or CN[i] != 0 or CT[i] > 150:
+                continue
+            brightest, flag = CPE[i], False
+            for j in range(1, n_clusters - i):
+                if CN[j] == 0:
+                    break
+                if CPE[j] > brightest:
+                    flag = True
+                    break
+            if flag or CCB[i] > 0.2 or CCB[i] < 0 or CH[i] < 100:
+                continue
+            z, pe = np.asarray(Z1[i]), np.asarray(PE1[i])
+            if float(np.dot(z, pe)) < 0:
+                continue
+            _append(rec, summarise_cluster(ID1[i], PE1[i], lookups), fields,
+                    ccb=CCB[i], up_pe=float(pe[z <= 0].sum()), down_pe=float(pe[z > 0].sum()))
+        print(f"  {count + 1}/{len(files)} {fname}: {len(rec['ccb'])} thru muons so far", flush=True)
+    return rec
+
+
 def _save(rec, path):
     np.savez_compressed(path, **{k: np.asarray(v) for k, v in rec.items()})
     print(f"  wrote {path}", flush=True)
@@ -215,7 +280,7 @@ def _save(rec, path):
 
 def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
     p = argparse.ArgumentParser(prog="ambe tune extract")
-    p.add_argument("--parts", default="ambe,michel", help="comma list of ambe, michel")
+    p.add_argument("--parts", default="ambe,michel", help="comma list of ambe, michel, thru")
     p.add_argument("--max-files", type=int, help="Michel MC: first N files only (pilot)")
     a = p.parse_args(list(argv or []))
 
@@ -240,3 +305,8 @@ def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
         print("=== Michel MC ===", flush=True)
         _save(extract_michel_mc(inp["michel_mc_dirs"], lookups, cuts.get("michel_mc", {}), a.max_files),
               out / "michel_mc.npz")
+    if "thru" in parts and inp.get("thru_data"):
+        print("=== through-going data ===", flush=True)
+        _save(extract_thru_data(inp["thru_data"], lookups), out / "thru_data.npz")
+        print("=== through-going MC ===", flush=True)
+        _save(extract_thru_mc(inp["thru_mc_dir"], lookups), out / "thru_mc.npz")
