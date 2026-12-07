@@ -1,0 +1,8 @@
+# Frozen (blessed) results: never rewritten by code or by Claude. Absolute paths, one per line; text after '#' is a note.
+# Add with `ambe freeze PATH --reason "..."` (also removes write permission). To unfreeze: delete the line, chmod u+w.
+# Enforced by: the `ambe` CLI (refuses a frozen run_dir), ~/.claude/hooks/guard_bash.py (deny), the Claude sandbox
+# (denyWrite, synced at session start), and annie-batch (read-only bind).
+#
+# Candidates not yet frozen (Dajana decides):
+# /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/stage_v4/bkgnorm34    # Stage-2 bkgnorm counts (trigger list for step 3)
+# /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/step3_ambe2v4_bkgnorm    # step 3 forward fold; still used by the efficiency deck

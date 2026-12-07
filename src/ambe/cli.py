@@ -104,6 +104,11 @@ def _load(dotted: str) -> Callable:
 
 
 def main(argv=None):
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] in (["impact"], ["freeze"]):
+        from .lineage import main as lineage_main
+        return lineage_main(raw)
+
     parser = argparse.ArgumentParser(
         prog="ambe",
         description="ANNIE AmBe neutron analysis toolkit.",
@@ -125,6 +130,9 @@ def main(argv=None):
     args, extra = parser.parse_known_args(argv)
 
     ctx = load_context(args.config)
+    from .lineage import check_run_dir
+    from .paths import output_root
+    check_run_dir(output_root(ctx.output_root) / ctx.run_name)
     print(ctx.summary(), flush=True)
 
     key = tuple(args._target.split(":"))
