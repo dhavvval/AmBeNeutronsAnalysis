@@ -83,6 +83,7 @@ COMMANDS: dict[tuple[str, str], str] = {
     ("plots", "clustereff"):    "ambe.plots.clustereff:cli",
     ("plots", "prvalidation"):  "ambe.plots.pr_validation:cli",
     ("plots", "pulseshape"):    "ambe.plots.pulse_shape:cli",
+    ("plots", "overlaysteps"):  "ambe.plots.overlay_steps:cli",
     ("tune", "extract"):        "ambe.tuning.doran_inputs:cli",
     ("tune", "chi2"):           "ambe.tuning.chi2:cli",
     ("tune", "meanratio"):      "ambe.tuning.chi2:cli_meanratio",

@@ -9,6 +9,8 @@ description: >
   Gate ic = the triggers of the AmBe2.0v4_bkgnorm Stage-1 EventIndex (IC 700-1200); gate none = every trigger.
 output_root: ambe_output
 inputs:
+  event_index:
+    - /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/AmBe2.0v4_bkgnorm_nobox/parquet/AmBe2.0v4_bkgnorm_nobox__eventindex_ic_clusterfinder_tree.parquet
   root_files:
     - /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/stage_v4/bkgnorm34/BeamCluster_6046.root
     - /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/stage_v4/bkgnorm34/BeamCluster_6056.root
@@ -61,8 +63,11 @@ clusterindex:
     - /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/TriggerSummary/EventIndex_AmBe2.0v4_bkgnorm_*.parquet
 
 fit_params:
-  source_runs: all
-  background_run: 6264
+  # data-driven / Poisson fits (ambe stats efficiency) on the step-3 sample (same triggers and clusters as the fold);
+  # accidental template = 6256 dummy triggers (veto-passing, ungated index), per the 11/04 background rule
+  source_runs: [6046, 6056, 6060, 6061, 6062, 6165, 6166, 6186, 6187, 6188, 6189, 6230, 6231, 6232, 6234, 6235, 6237, 6239, 6241, 6242, 6243, 6244, 6246, 6247, 6249, 6250, 6251, 6252, 6265, 6266, 6270]   # the 31 step-3 source runs (Port 5 checked first, 11/09)
+  background_run: 6256
+  background_event_index: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/AmBe2.0v4_bkgnorm_nobox/parquet/AmBe2.0v4_bkgnorm_nobox__eventindex_none_clusterfinder_tree.parquet
   denominator: ambe_triggers
   nominal_model: poisson
   likelihood: multinomial
