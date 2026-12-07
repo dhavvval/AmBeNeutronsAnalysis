@@ -85,6 +85,7 @@ DEFAULTS = dict(
     window_ns=None,          # [t_lo, t_hi] for captures; None -> from the residual filter
     lowpe_cut=1.0,           # unmatched hits below this PE are counted in comp_untraced_lowpe
     michel_min_delay_ns=100.0,  # --hit-window full: muon-child light this long after the muon is a Michel
+    michel_ref="muon",          # delay measured from the muon's first light (muon) or the event's first physics hit (event)
     optics_scan=dict(min_samples=[4, 5, 6, 8, 10, 12], xi=[0.01, 0.02, 0.05, 0.1],
                      t_unit_ns=[10, 25, 50, 100], nms=[False, True]),
 )
@@ -268,6 +269,7 @@ def build_truth_objects(df_ev: pd.DataFrame, cap_t: np.ndarray, offset_ns: float
     obj = np.full(n, -1, dtype=int)
     rows = []
     gap = float(cfg["object_gap_ns"])
+    t_ev0 = float(t[phys].min()) if phys.any() else np.nan
     keys = np.unique(np.stack([kind[phys], src[phys]], axis=1), axis=0) if phys.any() \
         else np.empty((0, 2), int)
     for k, sid in keys:
@@ -283,8 +285,9 @@ def build_truth_objects(df_ev: pd.DataFrame, cap_t: np.ndarray, offset_ns: float
                     cap_j = int(np.argmin(d))
                 cls = "n_capture" if cap_j >= 0 else "n_other"
             elif k == 2:
+                t_ref = t_ev0 if cfg.get("michel_ref", "muon") == "event" else t[idx[0]]
                 late = (not cfg.get("_full_window")
-                        or t[part[0]] - t[idx[0]] >= cfg["michel_min_delay_ns"])
+                        or t[part[0]] - t_ref >= cfg["michel_min_delay_ns"])
                 cls = "michel" if np.mean(child[part] < 0) < 0.5 and late else "muon"
             else:
                 cls = _KIND[k] if _KIND[k] in OBJ_CLASSES else "other"
@@ -319,6 +322,47 @@ def neutron_content(u, c, owner, is_nobj, tid_of, capj_of, cls_of, tmed_of, mh) 
                 dt_captures_min=float(np.diff(tcap).min()) if len(tcap) > 1 else np.nan)
 
 
+def _cluster_masks(lb):
+    """(cluster id, hit mask) pairs: lb is a label array, or {cluster id: mask} when a hit
+    may belong to several clusters (exact ClusterFinder membership)."""
+    if isinstance(lb, dict):
+        return list(lb.items())
+    return [(c, lb == c) for c in np.unique(lb) if c >= 0]
+
+
+def _clustered(lb, n: int) -> np.ndarray:
+    if isinstance(lb, dict):
+        out = np.zeros(n, bool)
+        for m in lb.values():
+            out |= m
+        return out
+    return lb >= 0
+
+
+def _cluster_mask(lb, cid) -> np.ndarray:
+    return lb[cid] if isinstance(lb, dict) else lb == cid
+
+
+def exact_cf_masks(df_ev: pd.DataFrame, cf_hits: Optional[pd.DataFrame]) -> dict:
+    """ToolAnalysis ClusterFinder membership from its own hit lists (Cluster_HitChankey/HitT),
+    matched to the event's hits on (pmtID, t). A hit can sit in two clusters whose 20 ns
+    windows overlap, as in ToolAnalysis; cluster hits not among df_ev's hits are ignored."""
+    if cf_hits is None or not len(cf_hits):
+        return {}
+    ev = pd.DataFrame({"pmtID": df_ev["pmtID"].to_numpy(int),
+                       "tk": np.round(df_ev["t"].to_numpy(float), 3), "row": np.arange(len(df_ev))})
+    ch = pd.DataFrame({"pmtID": cf_hits["pmtID"].to_numpy(int),
+                       "tk": np.round(cf_hits["t"].to_numpy(float), 3),
+                       "cid": cf_hits["cluster_idx"].to_numpy(int)})
+    m = ch.merge(ev, on=["pmtID", "tk"], how="inner")
+    out = {}
+    for cid, g in m.groupby("cid"):
+        mask = np.zeros(len(df_ev), bool)
+        mask[g["row"].to_numpy(int)] = True
+        out[int(cid)] = mask
+    return out
+
+
 def match_clusters_to_objects(lbl: dict, obj: np.ndarray, objs: pd.DataFrame,
                               df_ev: pd.DataFrame, cfg: dict, owner_rule: str
                               ) -> tuple[list, dict]:
@@ -348,14 +392,13 @@ def match_clusters_to_objects(lbl: dict, obj: np.ndarray, objs: pd.DataFrame,
         owned = np.zeros(n_obj, int)
         best = np.zeros(n_obj, int)
         merged = np.zeros(n_obj, int)
-        in_cl = obj_ok & (lb >= 0)
+        in_cl = obj_ok & _clustered(lb, len(df_ev))
         # Where each object's hits and PE went: clusters it owns, any cluster, (rest) none.
         hits_clustered = np.bincount(obj[in_cl], minlength=n_obj)
         pe_clustered = np.bincount(obj[in_cl], weights=pe[in_cl], minlength=n_obj)
         hits_own = np.zeros(n_obj, int)
         pe_own = np.zeros(n_obj, float)
-        for cid in [c for c in np.unique(lb) if c >= 0]:
-            mask = lb == cid
+        for cid, mask in _cluster_masks(lb):
             nh = int(mask.sum())
             ids = obj[mask]
             ids = ids[ids >= 0]
@@ -409,8 +452,10 @@ def match_clusters_to_objects(lbl: dict, obj: np.ndarray, objs: pd.DataFrame,
 
 
 def label_event(df_ev: pd.DataFrame, df_cl: Optional[pd.DataFrame], methods: list,
-                feat: dict, cfg: dict, ref_m: Optional[np.ndarray]) -> dict:
-    """Cluster labels per method for one event (same membership as production)."""
+                feat: dict, cfg: dict, ref_m: Optional[np.ndarray],
+                cf_hits: Optional[pd.DataFrame] = None) -> dict:
+    """Cluster labels per method for one event (same membership as production).
+    With capture_truth.cf_membership: exact, clusterfinder is {cluster id: mask} from cf_hits."""
     from ..clustering.peak_finder import find_time_peaks, merge_clusters_in_time
     from .optics import run_optics_on_event, assign_clusterfinder_labels, _prefilter_hits
 
@@ -430,7 +475,15 @@ def label_event(df_ev: pd.DataFrame, df_cl: Optional[pd.DataFrame], methods: lis
             full[df_opt.index] = lo
             lo = full
         lbl["optics"] = lo
-    if need_cf:
+    if need_cf and cfg.get("cf_membership", "window") == "exact":
+        if "clusterfinder_nms" in methods:
+            raise SystemExit("[capture] cf_membership: exact supports method clusterfinder only "
+                             "(the ToolAnalysis time merge replaces the Python NMS)")
+        if cf_hits is None and df_cl is not None and len(df_cl):
+            raise SystemExit("[capture] cf_membership: exact but no ClusterFinder hit lists were passed "
+                             "for an event with clusters (__clusterfinder_hits.parquet)")
+        lbl["clusterfinder"] = exact_cf_masks(df_ev, cf_hits)
+    elif need_cf:
         lbl["clusterfinder"] = (assign_clusterfinder_labels(df_ev, df_cl)
                                 if df_cl is not None and len(df_cl)
                                 else np.full(len(df_ev), -1, int))
@@ -591,7 +644,7 @@ class _SliceIndex:
 PULSE_COLS = ["eventID", "eventNumber", "_source_file", "pmtID", "t", "x", "y", "z", "pe",
               "truth_class", "is_neutron", "is_untraced", "ancestor_trackID", "ancestor_pdg",
               "origin_pdg", "cc_pass", "origin_in_tank", "origin_trackID",
-              "origin_child_trackID", "wf_matched"]
+              "origin_child_trackID", "wf_matched", "is_overlay"]
 
 
 def _no_waveform(df: pd.DataFrame) -> np.ndarray:
@@ -703,12 +756,14 @@ def _process_group_particle(i_grp: int):
         feat_ev = dict(feat)
         feat_ev["_source_pos_m"] = None
         df_cl = g["clusters"].get(evid) if g["clusters"] is not None else None
-        lbl = label_event(df_ev, df_cl, methods, feat_ev, cfg, ref)
+        df_ch = g["cf_hits"].get(evid) if g.get("cf_hits") is not None else None
+        lbl = label_event(df_ev, df_cl, methods, feat_ev, cfg, ref, cf_hits=df_ch)
         rows, per_obj = match_clusters_to_objects(lbl, obj, objs, df_ev, cfg, g["owner_rule"])
         if g["cluster_features"]:
             from .cluster_features import compute_cluster_features
             for r in rows:
-                f = compute_cluster_features(df_ev[lbl[r["method"]] == r["cluster_id"]], g["geo"])
+                f = compute_cluster_features(df_ev[_cluster_mask(lbl[r["method"]], r["cluster_id"])],
+                                             g["geo"])
                 r.update({f"f_{k}": f.get(k, np.nan) for k in CLUSTER_FEATURES})
         ev = dict(row_group=i_grp, eventID=int(evid), _source_file=src, eventNumber=evn,
                   cc_pass=int(df_ev["cc_pass"].iloc[0]) if "cc_pass" in df_ev.columns else -1,
@@ -763,7 +818,8 @@ def _process_group(i_grp: int):
         feat_ev["_source_pos_m"] = None        # OPTICS is run exactly as in production
 
         df_cl = clusters.get(evid) if clusters is not None else None
-        lbl = label_event(df_ev, df_cl, methods, feat_ev, cfg, ref)
+        df_ch = g["cf_hits"].get(evid) if g.get("cf_hits") is not None else None
+        lbl = label_event(df_ev, df_cl, methods, feat_ev, cfg, ref, cf_hits=df_ch)
         truth_mask = _apply_truth_window(df_ev, float(feat.get("truth_window_ns", 75.0)))
         t = df_ev["t"].to_numpy(float)
         tids = df_ev["ancestor_trackID"].to_numpy(int)
@@ -780,8 +836,7 @@ def _process_group(i_grp: int):
         own = {m: np.zeros(len(cap_t), int) for m in lbl}          # clusters owning cap j
         cap_hits_in = {m: np.zeros(len(cap_t), int) for m in lbl}  # its hits in owners
         for method, lb in lbl.items():
-            for cid in [c for c in np.unique(lb) if c >= 0]:
-                mask = lb == cid
+            for cid, mask in _cluster_masks(lb):
                 n = int(mask.sum())
                 bd = _neutron_breakdown(mask, df_ev, truth_mask)
                 is_n, _ = _truth_label_cluster(mask, df_ev, truth_mask)
@@ -1202,6 +1257,8 @@ def run(ctx: RunContext, args) -> None:
     cfg = {**DEFAULTS, **(ctx.extra.get("capture_truth", {}) or {})}
     cfg["peak"] = {**DEFAULTS["peak"], **(cfg.get("peak") or {})}
     cfg["_full_window"] = args.hit_window == "full"
+    if getattr(args, "michel_ref", None):
+        cfg["michel_ref"] = args.michel_ref
     feat = ctx.extra.get("features", {}) or {}
     methods = args.methods.split(",")
     residual = ctx.extra.get("residual", {}) or {}
@@ -1286,6 +1343,9 @@ def run(ctx: RunContext, args) -> None:
           f"{off['n_trackids']} trackIDs within 50 ns)")
     _out(ctx, "capture_truth_offset", args.tag, "csv").with_suffix(".json").write_text(
         json.dumps(off, indent=2))
+    if args.calibrate_only:
+        print(f"[capture] --calibrate-only: pin capture_truth.offset_ns: {off['offset_ns']!r}")
+        return
 
     geo_block = ctx.extra.get("geometry", {}) or {}
     geo = load_geometry(geo_block.get("pmt_geometry"), geo_block.get("timing_offsets"),
@@ -1301,13 +1361,24 @@ def run(ctx: RunContext, args) -> None:
         del cf
     else:
         clusters = None
+    cf_hits = None
+    if cfg.get("cf_membership", "window") == "exact":
+        ch_path = ctx.parquet_path(f"{ctx.run_name}__clusterfinder_hits")
+        if not ch_path.exists():
+            raise SystemExit(f"[capture] cf_membership: exact needs {ch_path.name} (rerun `ambe mc process`)")
+        ch = pd.read_parquet(ch_path)
+        ch = ch[ch._source_file.isin(want)]
+        cf_hits = (_SliceIndex(ch, ["eventID"]) if args.low_memory
+                   else {k: g.reset_index(drop=True) for k, g in ch.groupby("eventID")})
+        print(f"[capture] exact ClusterFinder membership: {len(ch):,} cluster hits")
+        del ch
 
     if args.scan_peak:
         methods = methods + [m for m in scan_methods(cfg) if m not in methods]
     if args.scan_optics:
         methods = methods + [m for m in optics_scan_methods(cfg) if m not in methods]
     _G.update(ctx=ctx, cfg=cfg, feat=feat, methods=methods, pulses_path=str(pulses_path),
-              caps=caps_by_key, clusters=clusters, nuv=nuv, window=win,
+              caps=caps_by_key, clusters=clusters, cf_hits=cf_hits, nuv=nuv, window=win,
               offset_ns=off["offset_ns"], geo=geo, vertex=args.vertex,
               vertex_methods=set(args.vertex_methods.split(",")),
               owner_rule=args.owner_rule, hit_cleaning=args.hit_cleaning,
@@ -1491,6 +1562,9 @@ def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
                    help="override geometry.frame (world_legacy = pre-fix features)")
     p.add_argument("--timing-offsets", choices=["on", "off"], default=None,
                    help="override geometry.apply_timing_offsets (off = correct for MC)")
+    p.add_argument("--calibrate-only", action="store_true",
+                   help="only compute the hit-time minus capture-time offset (first 5 row groups = files), "
+                        "print it and write capture_truth_offset; pin it as capture_truth.offset_ns")
     p.add_argument("--report-only", action="store_true",
                    help="rebuild the composition report from saved parquets, no reprocessing")
     p.add_argument("--cache-only", action="store_true",
@@ -1512,6 +1586,10 @@ def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
     p.add_argument("--overlay", default=None, metavar="RANDOM_HITS_PARQUET",
                    help="add one random data trigger (ambe data randoms) to each MC event and "
                         "drop MC dark noise; needs --hit-cleaning unmatched_lowpe")
+    p.add_argument("--michel-ref", choices=["muon", "event"], default=None,
+                   help="particle mode, --hit-window full: Michel = muon-child light >= michel_min_delay_ns after "
+                        "the muon's first light (muon, default) or the event's first physics hit (event; "
+                        "also catches e+ from a below-threshold mu+, e.g. pi+ -> mu+ -> e+)")
     p.add_argument("--cluster-features", action="store_true",
                    help="particle mode: add f_<feature> columns (compute_cluster_features) per cluster")
     p.add_argument("--scan-optics", action="store_true",

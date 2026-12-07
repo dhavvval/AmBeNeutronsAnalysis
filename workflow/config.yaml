@@ -22,6 +22,33 @@ ta:
     tank: CC_MC_RECO_ntuple_neutrino_FMVMRDTEST
     world: CC_MC_RECO_ntuple_bt_world
 
+# a runset's `ta: <name>` overrides the ta block (workflow/scripts/run_ta.sh TA_* env); waveform model = AmBeWF
+# production configs + GENIE + MRD branches on EB_BC_TA_pr/full
+ta_profiles:
+  wf:
+    mode: wf
+    repo: /exp/annie/app/users/dajana/EB_BC_TA_pr/full
+    wcsim_lib: /exp/annie/data/users/dajana/v3fix_local/wcsimlib_build_430f1d5
+    toolchain:
+      tank: /exp/annie/app/users/dajana/grid_wcsim/AmBe_MC_toolchain/configs/AmBeWF
+      world: /exp/annie/app/users/dajana/grid_wcsim/AmBe_MC_toolchain/configs/AmBeWF
+    genie_cfg:
+      tank: /exp/annie/app/users/dajana/EB_BC_TA/configfiles/CC_MC_RECO_ntuple_neutrino_FMVMRDTEST/LoadGenieEventConfig
+      world: /exp/annie/app/users/dajana/EB_BC_TA/configfiles/CC_MC_RECO_ntuple_bt_world/LoadGenieEventConfig
+  wfdtho:
+    mode: wfdtho
+    repo: /exp/annie/app/users/dajana/EB_BC_TA_pr/full
+    wcsim_lib: /exp/annie/data/users/dajana/v3fix_local/wcsimlib_build_430f1d5
+    toolchain:
+      tank: /exp/annie/app/users/dajana/grid_wcsim/AmBe_MC_toolchain/configs/AmBeWF
+      world: /exp/annie/app/users/dajana/grid_wcsim/AmBe_MC_toolchain/configs/AmBeWF
+    genie_cfg:
+      tank: /exp/annie/app/users/dajana/EB_BC_TA/configfiles/CC_MC_RECO_ntuple_neutrino_FMVMRDTEST/LoadGenieEventConfig
+      world: /exp/annie/app/users/dajana/EB_BC_TA/configfiles/CC_MC_RECO_ntuple_bt_world/LoadGenieEventConfig
+    # 6256 only (accidentals); staged names wcsim_0.N.0.root repeat between tank and world, so the Seeds differ
+    overlay_file: /exp/annie/data/users/dajana/v3fix_local/today_samples/dtho_pilot/overlay/BeamCluster_6256_dtho.root
+    overlay_seed: {tank: 1, world: 2}
+
 # frozen: parquets are inputs, never rebuilt
 datasets:
   smear:
@@ -36,6 +63,14 @@ datasets:
     frozen: false
     tank: cc_neutrino_v3fixnufull_truthtag
     world: cc_neutrino_v3fixnufullworld_truthtag
+  nuwf:
+    frozen: false
+    tank: cc_neutrino_v3fixnuwf_truthtag
+    world: cc_neutrino_v3fixnuwfworld_truthtag
+  nuwfov:
+    frozen: false
+    tank: cc_neutrino_v3fixnuwfov_truthtag
+    world: cc_neutrino_v3fixnuwfovworld_truthtag
 
 grids:
   g48: {min_samples: [5, 8, 10, 12], xi: [0.01, 0.05, 0.1], t_unit_ns: [10, 25, 50, 100], nms: [false, true]}
@@ -65,6 +100,9 @@ capture:
     nuclean: {hit_cleaning: unmatched_lowpe}
     nuover: {hit_cleaning: unmatched_lowpe, overlay: ov6256}
     nuoverbkg: {hit_cleaning: unmatched_lowpe, overlay: ovbkg6264p6256}
+    nuwf: {hit_cleaning: none}
+    # nuwf + Michel delay measured from the event's first physics hit (tags e+ of a dark mu+)
+    nuwfmich: {hit_cleaning: none, extra: "--michel-ref event"}
 
 # AmBe MC `mc capture --truth-unit capture` on the grid (grid_wcsim/ambe_analysis), one job per position label
 capture_ambe:
@@ -102,3 +140,11 @@ runsets:
   nufullbkg: {dataset: nufull, samples: [tank, world], captures: [nuoverbkg], deck_suffix: _full_bkg,
               decks: [clustertruth, neutrino], overlay_tag: nuoverbkg,
               randoms: {config: data_bkg_randoms_6264_6256, runs: [6264p6256], overlay_run: 6264p6256}}
+# waveform-model CCinc (EB_BC_TA_pr/full, CF 20 ns + time merge), own work dir so the parametric today_samples/out
+# files are never reused; nuwfov = the same with 6256 hits overlaid in ToolAnalysis (DummyTriggerHitsOverlay)
+  nuwf: {dataset: nuwf, samples: [tank, world], captures: [nuwf, nuwfmich], ta: wf,
+         work: /exp/annie/data/users/dajana/v3fix_local/today_samples_wf,
+         capture_options: "--truth-unit particle --owner-rule plurality --hit-window full --cluster-features --timing-offsets off --methods clusterfinder"}
+  nuwfov: {dataset: nuwfov, samples: [tank, world], captures: [nuwf, nuwfmich], ta: wfdtho,
+           work: /exp/annie/data/users/dajana/v3fix_local/today_samples_wf_dtho,
+           capture_options: "--truth-unit particle --owner-rule plurality --hit-window full --cluster-features --timing-offsets off --methods clusterfinder"}

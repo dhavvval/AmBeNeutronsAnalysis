@@ -7,12 +7,23 @@ configfile: workflow.source_path("config.yaml")
 
 AMBE = Path(workflow.basedir).parent
 PY = config["python"]
-WORK = Path(config["work"])
 STAGE = config["stage"]
 if "runset" not in config:
     raise ValueError("pass --config runset=<one of %s>" % sorted(config["runsets"]))
 RS = config["runsets"][config["runset"]]
 DS = config["datasets"][RS["dataset"]]
+WORK = Path(RS.get("work", config["work"]))
+TA = dict(config["ta"], **config["ta_profiles"][RS["ta"]]) if "ta" in RS else config["ta"]
+CAPTURE_OPTS = RS.get("capture_options", config["capture"]["options"])
+
+
+def ta_env(sample):
+    if "mode" not in TA:
+        return ""
+    env = {"TA_MODE": TA["mode"], "TA_GENIE_CFG": TA["genie_cfg"][sample]}
+    if "overlay_file" in TA:
+        env.update(TA_OVERLAY_FILE=TA["overlay_file"], TA_OVERLAY_SEED=TA["overlay_seed"][sample])
+    return " ".join(f"{k}={v}" for k, v in env.items())
 
 
 def files_tag(sample):
@@ -110,17 +121,18 @@ rule all:
 if STAGE == "all":
     rule ta:
         input:
-            lambda w: f"{config['ta']['wcsim_dir'][w.sample]}/wcsim_{w.part}.root"
+            lambda w: f"{TA['wcsim_dir'][w.sample]}/wcsim_{w.part}.root"
         output:
             str(WORK / "out" / "ANNIEEvent_{sample}_{part}.root")
         resources:
             ta=1
         params:
-            t=config["ta"],
-            wd=lambda w: config["ta"]["wcsim_dir"][w.sample],
-            tc=lambda w: config["ta"]["toolchain"][w.sample]
+            t=TA,
+            wd=lambda w: TA["wcsim_dir"][w.sample],
+            tc=lambda w: TA["toolchain"][w.sample],
+            env=lambda w: ta_env(w.sample)
         shell:
-            "bash {AMBE}/workflow/scripts/run_ta.sh {wildcards.sample} {wildcards.part} {output} {WORK} "
+            "{params.env} bash {AMBE}/workflow/scripts/run_ta.sh {wildcards.sample} {wildcards.part} {output} {WORK} "
             "{params.t[repo]} {params.t[image]} {params.wd} {params.tc} {params.t[wcsim_lib]} {PY}"
 
 
@@ -219,10 +231,11 @@ rule capture_shard:
     params:
         cleaning=lambda w: config["capture"]["tags"][w.tag]["hit_cleaning"],
         ov=lambda w, input: f"--overlay {input.overlay[0]}" if input.overlay else "",
-        opts=config["capture"]["options"]
+        opts=CAPTURE_OPTS,
+        extra=lambda w: config["capture"]["tags"][w.tag].get("extra", "")
     shell:
         "cd {AMBE} && export {ENV} && /usr/bin/time -v {PY} -m ambe.cli mc capture --config configs/{wildcards.run}.yaml "
-        "{params.opts} --hit-cleaning {params.cleaning} {params.ov} --groups {wildcards.g} "
+        "{params.opts} {params.extra} --hit-cleaning {params.cleaning} {params.ov} --groups {wildcards.g} "
         "--tag {wildcards.tag}_{wildcards.files}_g{wildcards.g} > {log} 2>&1"
 
 
@@ -241,10 +254,11 @@ rule capture_merge:
         maxf=lambda w: f"--max-files {w.files[1:]}" if w.files != "all" else "",
         cleaning=lambda w: config["capture"]["tags"][w.tag]["hit_cleaning"],
         ov=lambda w, input: f"--overlay {input.overlay[0]}" if input.overlay else "",
-        opts=config["capture"]["options"]
+        opts=CAPTURE_OPTS,
+        extra=lambda w: config["capture"]["tags"][w.tag].get("extra", "")
     shell:
         "cd {AMBE} && export {ENV} && {PY} -m ambe.cli mc capture --config configs/{wildcards.run}.yaml "
-        "{params.opts} --hit-cleaning {params.cleaning} {params.ov} --merge-shards "
+        "{params.opts} {params.extra} --hit-cleaning {params.cleaning} {params.ov} --merge-shards "
         "--tag {wildcards.tag}_{wildcards.files} {params.maxf} > {log} 2>&1"
 
 
@@ -264,10 +278,11 @@ rule capture:
         maxf=lambda w: f"--max-files {w.files[1:]}" if w.files != "all" else "",
         cleaning=lambda w: config["capture"]["tags"][w.tag]["hit_cleaning"],
         ov=lambda w, input: f"--overlay {input.overlay[0]}" if input.overlay else "",
-        opts=config["capture"]["options"]
+        opts=CAPTURE_OPTS,
+        extra=lambda w: config["capture"]["tags"][w.tag].get("extra", "")
     shell:
         "cd {AMBE} && export {ENV} && /usr/bin/time -v {PY} -m ambe.cli mc capture --config configs/{wildcards.run}.yaml "
-        "{params.opts} --hit-cleaning {params.cleaning} {params.ov} --jobs {threads} "
+        "{params.opts} {params.extra} --hit-cleaning {params.cleaning} {params.ov} --jobs {threads} "
         "--tag {wildcards.tag}_{wildcards.files} {params.maxf} > {log} 2>&1"
 
 
