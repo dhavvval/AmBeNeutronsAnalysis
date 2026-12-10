@@ -85,6 +85,7 @@ COMMANDS: dict[tuple[str, str], str] = {
     ("plots", "prvalidation"):  "ambe.plots.pr_validation:cli",
     ("plots", "pulseshape"):    "ambe.plots.pulse_shape:cli",
     ("plots", "taggerdatamc"):  "ambe.plots.tagger_datamc:cli",
+    ("plots", "bgoactivity"):   "ambe.plots.bgo_activity:cli",
     ("plots", "overlaysteps"):  "ambe.plots.overlay_steps:cli",
     ("tune", "extract"):        "ambe.tuning.doran_inputs:cli",
     ("tune", "chi2"):           "ambe.tuning.chi2:cli",
