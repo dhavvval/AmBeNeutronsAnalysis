@@ -1,0 +1,51 @@
+run_name: bgo_v3outside_vs_v4_emgtau
+description: "Same as bgo_v3outside_vs_v4 with the EMG-fit dead time (tau_method: emg, as nosourcenorm icrun) and the live-time-free tail-shape test. BGO + small-PMT activity, 2.0v3 outside-water runs (5743/5778/5779/5848) next to 2.0v4 in-tank runs at port 5 y=0 (6046, 6265) and the in-tank no-source run 6264. prod1208 TA 052f264 (ambe plots bgoactivity)"
+campaign: "AmBe 2.0v3 outside vs 2.0v4 in tank"
+
+inputs: {}
+
+bgo_activity:
+  waveform_dirs:
+    - /pnfs/annie/scratch/users/dajana/AmBe_EBprod1208
+    - /pnfs/annie/scratch/users/dajana/AmBe_EBprod1208_tail
+  # runs < 5870: BGO in BRF_; runs >= 5870: BGO in RWM_ (RWMChannelID key; checked on 6046/6264 12/10: peak sample 372, positive)
+  record_prefix: BRF_
+  # v3 per-file caches are copied from the v3 run dir (same code, same inputs), not re-extracted
+  reuse_cache_dirs:
+    - /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/bgo_v3outside_5848/parquet/bgo_records
+    - /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/bgo_v3outside_vs_v4/parquet/bgo_records
+  # dead time per run from the exponentially-modified-Gaussian fit of the readout intervals (nosource_norm.emg_fit, as the frozen
+  # icrun factors); the default 0.1 % quantile is ~10-25 ms short, i.e. 10-20 % too much live time in runs that are ~5 % live
+  tau_method: emg
+  # longtail_shape.csv (IC>3000 sub-band fractions, source vs its no-source run) + livetime_check.csv (quantile vs EMG tau)
+  tail_shape_test: true
+  bkg_run: 5743
+  workers: 3
+  gap_s: 30.0
+  late_thr_adc: 7.0
+  big_pulse_adc: 30.0
+  late_start_us: 3.0
+  gain_ref: 5778
+  campaign_label: "AmBe 2.0v3 era"
+  context_line: "2.0v3 outside runs (BRF_) and 2.0v4 in-tank runs (RWM_), prod1208 TA 052f264, BGO small PMT"
+  mc_neutron_features: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/tagger_ic_datamc_port5_y0/parquet/mc_neutron_features.parquet
+  mc_neutron_generated: 50000
+  mc_delayed_thr_frac: 0.6667
+  mc_emul_thr_mcmv: 11.6
+  mc_gamma44_features: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/tagger_ic_datamc_port5_y0/parquet/mc_gamma44_features.parquet
+  mc_gamma44_generated: 50000
+  mc_gamma44_cone_weight: 0.0219
+  # gate_window_check (--synthesis): gain-matched source-minus-no-source IC shape per run vs the outside runs, normalised in the
+  # 4.4 MeV core; extra_frac = share of the raw IC window that the outside shape does not explain
+  shape_ref_era: outside
+  shape_core: [850, 1050]
+  shape_windows: [[700, 1200], [800, 1250]]
+  runs:
+    5743: {role: nosource, label: "5743 housing outside, no source", sql_s: 76158}
+    5778: {role: outside, era: outside, label: "5778 source outside (corner)", sql_s: 240774}
+    5779: {role: outside, era: outside, style: outside2, label: "5779 source outside (corner)", sql_s: 91266}
+    5848: {role: above, era: outside, label: "5848 source 1.5 m above port 5", sql_s: 80167}
+    # no-source in-tank run: no 4.4 MeV peak, so its peak44 gain scale is taken from 6265 (same weeks)
+    6264: {role: v4_nosource, label: "6264 in tank, no source", record_prefix: RWM_, campaign_label: "AmBe 2.0v4", scale_from: 6265}
+    6265: {role: v4_source, era: tank, label: "6265 port 5 y=0 (in water)", record_prefix: RWM_, campaign_label: "AmBe 2.0v4", bkg: 6264}
+    6046: {role: v4_source2, era: tank, label: "6046 port 5 y=0 (in water)", record_prefix: RWM_, campaign_label: "AmBe 2.0v4", bkg: 6264}

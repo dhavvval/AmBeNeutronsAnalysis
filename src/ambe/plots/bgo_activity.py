@@ -73,6 +73,15 @@ def _pulses(x, thr, start, stop, dead, qw):
     return out
 
 
+def _livetime(ts, c, tau=None):
+    if tau is None and c.get("tau_method") == "emg":
+        t = np.unique(np.asarray(ts, dtype=np.int64))
+        d = np.diff(t[t > 0] / 1e9)
+        d = d[(d > 0) & (d < c["gap_s"])]
+        tau = nn.emg_fit(d, *nn.window(d, nn.NFOLD))["mu"]
+    return ls.livetime(ts, c["gap_s"], tau=tau)
+
+
 def _bkg(c, run):
     return c["runs"][run].get("bkg", c.get("bkg_run"))
 
@@ -184,7 +193,7 @@ def summarise(ctx, c, rec, pul):
         r = rec[rec.run == run]
         if r.empty:
             continue
-        lt = ls.livetime(r.ts.to_numpy(), c["gap_s"])
+        lt = _livetime(r.ts.to_numpy(), c)
         live = lt["live_s"]
         ic, sp = r.IC.to_numpy(), r.second_pulse.to_numpy()
         row = dict(run=run, role=meta.get("role", ""), label=meta.get("label", str(run)), n_records=len(r),
@@ -250,7 +259,7 @@ def summarise(ctx, c, rec, pul):
             s = (r.ts / 1e9 >= t0 + i * c["block_h"] * 3600) & (r.ts / 1e9 < t0 + (i + 1) * c["block_h"] * 3600)
             if s.sum() < 50:
                 continue
-            lb = ls.livetime(r.ts[s].to_numpy(), c["gap_s"], tau=lt["tau_s"])
+            lb = _livetime(r.ts[s].to_numpy(), c, tau=lt["tau_s"])
             icb = r.IC[s].to_numpy()
             blocks.append(dict(run=run, block=i, t_h=(i + 0.5) * c["block_h"], live_s=lb["live_s"], n=int(s.sum()),
                                rate_hz=s.sum() / lb["live_s"],
@@ -394,7 +403,7 @@ BANDS = [(n, a, b) for n, a, b in ls.CLASSES] + [(f"IC{int(a)}-{'inf' if np.isin
 
 
 def _live(c, rec):
-    return {run: ls.livetime(rec.loc[rec.run == run, "ts"].to_numpy(), c["gap_s"])["live_s"] for run in c["runs"]
+    return {run: _livetime(rec.loc[rec.run == run, "ts"].to_numpy(), c)["live_s"] for run in c["runs"]
             if (rec.run == run).any()}
 
 
@@ -489,6 +498,8 @@ def synthesis(ctx, c, rec, pul):
                          ndf_runs=len(g) - 1))
     L = pd.concat([L, pd.DataFrame(comb)], ignore_index=True)
     L.to_csv(ctx.csv_path("longtail_test"), index=False)
+    if c.get("tail_shape_test"):
+        _tail_shape(ctx, c, rec, G, live)
     for k in ("ic_excess_gainmatched", "longtail_test"):
         print(f"wrote {ctx.csv_path(k)}", flush=True)
 
@@ -596,6 +607,57 @@ def synthesis(ctx, c, rec, pul):
     two_titles(fig, "Delayed small pulses vs main-pulse charge", _ctxline(c) + f", amplitude < {c['big_pulse_adc']:.0f} ADC")
     save_plot(fig, ctx, "bgo_late_vs_ic")
     return G, E, L
+
+
+def _tail_shape(ctx, c, rec, G, live):
+    from scipy.stats import chi2 as chi2d
+    sb = [(a, b) for a, b in nn.SUBBANDS]
+    cnt = {}
+    for r in live:
+        x = rec.loc[rec.run == r, "IC"].to_numpy() * G.loc[r, "scale_cosmic"]
+        cnt[r] = np.array([((x >= a) & (x < b)).sum() for a, b in sb], float)
+    bks = _bkgs(c)
+    groups = {}
+    for r in live:
+        if r not in bks:
+            groups.setdefault(int(G.loc[r, "bkg"]), []).append(r)
+    rows = []
+    for name, k, b in [(str(r), cnt[r], int(G.loc[r, "bkg"])) for r in live if r not in bks] + \
+                      [(f"combined_{b}", sum(cnt[r] for r in rs), b) for b, rs in groups.items()]:
+        kb = cnt[b]
+        tab = np.vstack([k, kb])
+        exp = tab.sum(1, keepdims=True) * tab.sum(0, keepdims=True) / tab.sum()
+        ch = float(((tab - exp) ** 2 / exp).sum())
+        row = dict(sample=name, bkg=b, n_tail=int(k.sum()), n_tail_bkg=int(kb.sum()), chi2_shape=ch, ndf=len(sb) - 1,
+                   p_shape=float(chi2d.sf(ch, len(sb) - 1)))
+        for (a, bb), ki, kbi in zip(sb, k, kb):
+            n = f"IC{int(a)}-{'inf' if np.isinf(bb) else int(bb)}"
+            fs, fb = ki / k.sum(), kbi / kb.sum()
+            row[f"frac_{n}"], row[f"frac_bkg_{n}"] = fs, fb
+            row[f"frac_ratio_{n}"] = fs / fb
+            row[f"frac_ratio_{n}_err"] = fs / fb * np.sqrt(1 / max(ki, 1) - 1 / k.sum() + 1 / max(kbi, 1) - 1 / kb.sum())
+        n0 = f"IC{int(sb[0][0])}-{int(sb[0][1])}"
+        f0b, r0, e0 = row[f"frac_bkg_{n0}"], row[f"frac_ratio_{n0}"], row[f"frac_ratio_{n0}_err"]
+        row["src_share_ul95_if_in_lowest_band"] = max(r0 - 1 + 1.645 * e0, 0.0) * f0b / (1 - f0b)
+        rows.append(row)
+    pd.DataFrame(rows).to_csv(ctx.csv_path("longtail_shape"), index=False)
+    lrows = []
+    for r in live:
+        ts = rec.loc[rec.run == r, "ts"].to_numpy()
+        q = ls.livetime(ts, c["gap_s"])
+        e = _livetime(ts, dict(c, tau_method="emg"))
+        lrows.append(dict(run=r, bkg=int(G.loc[r, "bkg"]), n_readouts=q["n_readouts"], span_s=q["span_s"], tau_quantile_s=q["tau_s"],
+                          tau_emg_s=e["tau_s"], live_quantile_s=q["live_s"], live_emg_s=e["live_s"],
+                          live_frac_emg=e["live_s"] / q["gapcut_s"], n_tail_cosmicscaled=int(cnt[r].sum())))
+    T = pd.DataFrame(lrows).set_index("run")
+    for m in ("quantile", "emg"):
+        T[f"tail_rate_{m}_hz"] = T.n_tail_cosmicscaled / T[f"live_{m}_s"]
+        T[f"tail_ratio_vs_bkg_{m}"] = T[f"tail_rate_{m}_hz"] / T.bkg.map(T[f"tail_rate_{m}_hz"])
+    T["tail_ratio_stat_err"] = T.tail_ratio_vs_bkg_emg * np.sqrt(1 / T.n_tail_cosmicscaled + 1 / T.bkg.map(T.n_tail_cosmicscaled))
+    T["dlive_per_10ms_rel"] = 0.010 * T.n_readouts / T.live_emg_s
+    T.reset_index().to_csv(ctx.csv_path("livetime_check"), index=False)
+    for k in ("longtail_shape", "livetime_check"):
+        print(f"wrote {ctx.csv_path(k)}", flush=True)
 
 
 def _excess_gm(c, rec, G, live, run, edges):
