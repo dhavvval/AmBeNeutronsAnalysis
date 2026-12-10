@@ -40,6 +40,14 @@ bgo_activity:
   shape_ref_era: outside
   shape_core: [850, 1050]
   shape_windows: [[700, 1200], [800, 1250]]
+  # icscan_vs_shape: the 2026-09-09 IC-window scan (efficiency per 50-wide IC slice, Port 5 centre, 2.0v4) against the extra
+  # in-tank trigger share x(IC) = 1 - outside/tank; model eff = plateau (1 - x) + b x. Scan runs have IC medians 987-999, so the
+  # raw IC is mapped with the 4.4 MeV-peak scale of 6046 (Port 5 y=0)
+  icscan_csv: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/ambe_data/AmBe2.0v4_port5center_icscan/csv/ic_window_scan_differential.csv
+  icscan_position: port5_sum
+  icscan_gain_from: 6046
+  # second pass with *_resmatched outputs: outside reference smeared by sqrt(res_tank^2 - res_outside^2) (4.4 MeV peak sigma/mean)
+  shape_ref_smear: true
   runs:
     5743: {role: nosource, label: "5743 housing outside, no source", sql_s: 76158}
     5778: {role: outside, era: outside, label: "5778 source outside (corner)", sql_s: 240774}

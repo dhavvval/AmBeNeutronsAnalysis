@@ -593,6 +593,8 @@ def synthesis(ctx, c, rec, pul):
 
     if any("era" in m for m in c["runs"].values()):
         _shape_check(ctx, c, rec, G, live)
+        if c.get("shape_ref_smear"):
+            _shape_check(ctx, c, rec, G, live, smear=True)
 
     fig, axs = plt.subplots(1, len(win), figsize=(4.2 * len(win), 4.2), squeeze=False)
     for ax, (t0, t1) in zip(axs.flat, win):
@@ -660,6 +662,69 @@ def _tail_shape(ctx, c, rec, G, live):
         print(f"wrote {ctx.csv_path(k)}", flush=True)
 
 
+def _icscan_vs_shape(ctx, c, G, edges, cen, O, Oe, T, Te, sfx=""):
+    d = pd.read_csv(c["icscan_csv"])
+    d = d[d.position == c.get("icscan_position", "port5_sum")].sort_values("ic_min")
+    s = float(G.loc[c["icscan_gain_from"], "scale_peak44"]) if "icscan_gain_from" in c else 1.0
+    rows = []
+    for _, q in d.iterrows():
+        k = (cen > q.ic_min * s) & (cen < q.ic_max * s)
+        t, o = T[k].sum(), O[k].sum()
+        te, oe = np.sqrt((Te[k] ** 2).sum()), np.sqrt((Oe[k] ** 2).sum())
+        r = t / o
+        re_ = r * np.hypot(te / t, oe / o)
+        rows.append(dict(ic_lo=q.ic_min, ic_hi=q.ic_max, n_triggers=int(q.ambe_triggers), eff=q.efficiency, eff_err=q.eff_err_binom,
+                         ratio_tank_outside=r, ratio_err=re_, extra_frac=1 - 1 / r, extra_frac_err=re_ / r ** 2))
+    D = pd.DataFrame(rows)
+    x, xe, y, ye = D.extra_frac.to_numpy(), D.extra_frac_err.to_numpy(), D.eff.to_numpy(), D.eff_err.to_numpy()
+    m = D.ic_lo.to_numpy() >= c.get("icscan_fit_from", 750)
+    lo = ~m
+    fits = []
+    for name, bfix in (("b_free", None), ("b_0", 0.0)):
+        p, b = float(np.average(y[m], weights=1 / ye[m] ** 2)), 0.0 if bfix is not None else 0.1
+        for _ in range(5):
+            w = 1 / (ye ** 2 + ((b - p) * xe) ** 2)
+            if bfix is None:
+                A = np.vstack([1 - x, x]).T
+                cov = np.linalg.inv(A[m].T @ (A[m] * w[m][:, None]))
+                p, b = cov @ (A[m].T @ (w[m] * y[m]))
+                pe, be = np.sqrt(np.diag(cov))
+            else:
+                A = (1 - x)
+                p = float((A * w * (y - bfix * x))[m].sum() / (A * A * w)[m].sum())
+                pe, be, b = float(1 / np.sqrt((A * A * w)[m].sum())), np.nan, bfix
+        pred = p * (1 - x) + b * x
+        D[f"pred_{name}"] = pred
+        fits.append(dict(model=name, fit_from=c.get("icscan_fit_from", 750), plateau=p, plateau_err=pe, b_noneutron=b, b_err=be,
+                         chi2_fit=float((((y - pred) ** 2) * w)[m].sum()), ndf_fit=int(m.sum()) - (2 if bfix is None else 1),
+                         chi2_low_noneutron=float((((y - pred) ** 2) * w)[lo].sum()),
+                         chi2_low_truetag=float((((y - p) ** 2) / ye ** 2)[lo].sum()), n_low=int(lo.sum()), gain_scale=s))
+    D["pred_truetag"] = fits[0]["plateau"]
+    D.to_csv(ctx.csv_path("icscan_vs_shape" + sfx), index=False)
+    pd.DataFrame(fits).to_csv(ctx.csv_path("icscan_shape_fit" + sfx), index=False)
+    for k in ("icscan_vs_shape" + sfx, "icscan_shape_fit" + sfx):
+        print(f"wrote {ctx.csv_path(k)}", flush=True)
+    xc = 0.5 * (D.ic_lo + D.ic_hi)
+    fig, (ax, rx) = plt.subplots(2, 1, figsize=(8, 6.5), sharex=True, gridspec_kw=dict(height_ratios=[3, 1.2], hspace=0.05))
+    ax.errorbar(xc, y, ye, fmt="o", color="k", ms=4, label="data: neutron-bearing fraction (IC-window scan)")
+    F = pd.DataFrame(fits).set_index("model")
+    ax.plot(xc, D.pred_b_free, color="tab:blue", lw=1.6,
+            label=f"plateau × (1 − x) + b·x, x from the tank/outside shape (b = {F.loc['b_free', 'b_noneutron']:.2f})")
+    ax.plot(xc, D.pred_b_0, color="0.5", lw=1.2, ls="--", label="same with b = 0")
+    lo_ = D.ic_lo < c.get("icscan_fit_from", 750)
+    ax.plot(xc[lo_ | (D.ic_lo == c.get("icscan_fit_from", 750))], D.pred_truetag[lo_ | (D.ic_lo == c.get("icscan_fit_from", 750))],
+            color="tab:orange", lw=1.2, label="low side: extra triggers carry a neutron (plateau)")
+    ax.set_ylabel("neutron-bearing fraction of AmBe triggers"); ax.legend(frameon=False, fontsize=8.5, loc="lower left")
+    rx.errorbar(xc, D.pred_b_free / y, ye / y * D.pred_b_free / y, fmt="o", color="tab:blue", ms=3)
+    for v in (0.5, 1, 1.5):
+        rx.axhline(v, ls=":", color="0.5", lw=0.8)
+    rx.set_ylim(0.75, 1.25); rx.set_ylabel("model / data"); rx.set_xlabel("IC_adjusted slice centre (raw, as in the scan)")
+    two_titles(fig, "Efficiency cliff above IC 1250 vs the extra in-tank BGO triggers",
+               f"IC-window scan AmBe 2.0v4 Port 5 centre (50-wide slices); shape: in-tank / outside runs, gain ×{s:.3f}; "
+               f"fit IC ≥ {c.get('icscan_fit_from', 750)}")
+    save_plot(fig, ctx, "bgo_icscan_vs_shape" + sfx)
+
+
 def _excess_gm(c, rec, G, live, run, edges):
     b = int(G.loc[run, "bkg"])
     hr = np.histogram(rec.loc[rec.run == run, "IC"] * G.loc[run, "scale_peak44"], edges)[0]
@@ -667,7 +732,7 @@ def _excess_gm(c, rec, G, live, run, edges):
     return hr / live[run] - hb / live[b], np.sqrt(hr / live[run] ** 2 + hb / live[b] ** 2)
 
 
-def _shape_check(ctx, c, rec, G, live):
+def _shape_check(ctx, c, rec, G, live, smear=False):
     ref_era = c.get("shape_ref_era", "outside")
     core = c.get("shape_core", [850, 1050])
     wins = c.get("shape_windows", [[700, 1200], [800, 1250]])
@@ -677,8 +742,20 @@ def _shape_check(ctx, c, rec, G, live):
     kc = (cen > core[0]) & (cen < core[1])
     era = {r: c["runs"][r].get("era") for r in live if c["runs"][r].get("era") and r not in _bkgs(c)}
     sh = {}
+    sfx, rel = "", 0.0
+    if smear:
+        res = G.resolution44
+        rr = [r for r in era if era[r] == ref_era]
+        rt = [r for r in era if era[r] != ref_era]
+        wr = np.array([G.loc[r, "live_s"] for r in rr])
+        rel = float(np.sqrt(max(np.average(res[rt]) ** 2 - np.average(res[rr], weights=wr) ** 2, 0.0)))
+        sg = rel * cen
+        M = np.exp(-0.5 * ((cen[:, None] - cen[None, :]) / sg[None, :]) ** 2) / (np.sqrt(2 * np.pi) * sg[None, :]) * np.diff(edges)[0]
+        sfx = "_resmatched"
     for r in era:
         y, e = _excess_gm(c, rec, G, live, r, edges)
+        if smear and era[r] == ref_era:
+            y, e = M @ y, np.sqrt((M ** 2) @ e ** 2)
         n = y[kc].sum()
         sh[r] = (y / n, e / n)
 
@@ -693,7 +770,7 @@ def _shape_check(ctx, c, rec, G, live):
     for name, (Y, Ye) in [(str(r), sh[r]) for r in era] + [(g, comb(rs)) for g, rs in groups.items()]:
         is_run = name.isdigit()
         s = G.loc[int(name), "scale_peak44"] if is_run else 1.0
-        row = dict(sample=name, era=era[int(name)] if is_run else name[4:], scale_peak44=s)
+        row = dict(sample=name, era=era[int(name)] if is_run else name[4:], scale_peak44=s, ref_extra_smear_rel=rel)
         for lo, hi in wins:
             k = (cen > lo * s) & (cen < hi * s)
             tot, d = Y[k].sum(), (Y - O)[k].sum()
@@ -724,8 +801,11 @@ def _shape_check(ctx, c, rec, G, live):
                 row[f"frac_second_pulse_raw{lo}_{hi}"] = float(sp[m].mean())
                 row[f"peak44_acceptance_raw{lo}_{hi}"] = float(norm.cdf((hi - mu) / sg) - norm.cdf((lo - mu) / sg))
         rows.append(row)
-    pd.DataFrame(rows).to_csv(ctx.csv_path("gate_window_check"), index=False)
-    print(f"wrote {ctx.csv_path('gate_window_check')}", flush=True)
+    pd.DataFrame(rows).to_csv(ctx.csv_path("gate_window_check" + sfx), index=False)
+    print(f"wrote {ctx.csv_path('gate_window_check' + sfx)}", flush=True)
+    tank = [r for r in era if era[r] != ref_era]
+    if c.get("icscan_csv") and tank:
+        _icscan_vs_shape(ctx, c, G, edges, cen, O, Oe, *comb(tank), sfx=sfx)
 
     fig, (ax, rx) = plt.subplots(2, 1, figsize=(8, 7), sharex=True, gridspec_kw=dict(height_ratios=[3, 1.3], hspace=0.05))
     lab = {r: c["runs"][r].get("label", str(r)) for r in c["runs"]}
@@ -747,7 +827,9 @@ def _shape_check(ctx, c, rec, G, live):
     rx.set_ylim(0.3, 2.7); rx.set_xlim(400, 2600)
     rx.set_xlabel(f"IC, gain-matched to run {c.get('gain_ref', 5778)} (4.4 MeV peak)"); rx.set_ylabel(f"run / {ref_era}")
     two_titles(fig, f"Source-induced BGO IC shape, in tank vs outside (window {wins[0][0]}-{wins[0][1]})", _ctxline(c))
-    save_plot(fig, ctx, "bgo_ic_shape_tank_vs_outside")
+    if smear:
+        rx.set_ylabel(f"run / {ref_era} (×res. {100 * rel:.1f}%)")
+    save_plot(fig, ctx, "bgo_ic_shape_tank_vs_outside" + sfx)
 
 
 def ic_plots(ctx, c, rec):
