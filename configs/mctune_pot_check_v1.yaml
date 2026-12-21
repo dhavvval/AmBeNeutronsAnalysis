@@ -1,0 +1,14 @@
+run_name: mctune_pot_check_v1
+campaign: "MC tuning"
+description: >
+  S2b method check: delivered POT per run from BeamFetcherV2 (`ambe tune pot`, horn 172-178 kA, both toroids 0.5-8 e12)
+  on Steven's 132 v1 runs, compared with his POT_EBV2 csv (--check). Passing this check lets the same command give the
+  FY26 delivered POT (csv/pot_delivered.csv in the mctune_beam_fy26b1 run dir).
+output_root: ambe_output
+inputs:
+  run_list: /exp/annie/data/users/dajana/mc-tuning/beamdata/steven_v1_runs.list
+  beamfetcher_dir: /pnfs/annie/persistent/processed/BeamFetcherV2
+cuts:
+  pot:
+    horn_ka: [172.0, 178.0]
+    toroid_e12: [0.5, 8.0]

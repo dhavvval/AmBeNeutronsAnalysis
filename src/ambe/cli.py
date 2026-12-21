@@ -93,8 +93,11 @@ COMMANDS: dict[tuple[str, str], str] = {
     ("tune", "qefile"):         "ambe.tuning.qefile:cli",
     ("tune", "compare"):        "ambe.tuning.chi2:cli_compare",
     ("tune", "beamnoise"):      "ambe.tuning.beamnoise:cli",
+    ("tune", "pot"):            "ambe.tuning.beam_pot:cli",
     ("tune", "ambeextract"):    "ambe.tuning.ambe_ours:cli_extract",
     ("tune", "ambechi2"):       "ambe.tuning.ambe_ours:cli_chi2",
+    ("tune", "ambeplot"):       "ambe.tuning.ambe_ours:cli_plot",
+    ("tune", "ambehits"):       "ambe.tuning.ambe_hits:cli",
     ("pipeline", "mc"):         "ambe.pipeline:run_mc",
     ("pipeline", "data"):       "ambe.pipeline:run_data",
 }

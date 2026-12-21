@@ -65,11 +65,15 @@ BINNING = {
     ("michel", "lux"):           (10, 210, 10.0),
     ("michel", "etel"):          (10, 210, 10.0),
     ("michel", "watchman"):      (10, 210, 10.0),
+    ("thru", "total"):           (500, 6500, 100.0),
 }
 
 
 def binning(scheme: str, group: str, overrides: Optional[dict] = None) -> np.ndarray:
-    lo, hi, step = (overrides or {}).get(f"{scheme}.{group}", BINNING[(scheme, group)])
+    key = f"{scheme}.{group}"
+    if key not in (overrides or {}) and (scheme, group) not in BINNING:
+        raise ValueError(f"no binning for {key}: set fit_params.binning['{key}'] = [lo, hi, step]")
+    lo, hi, step = (overrides or {}).get(key, BINNING.get((scheme, group)))
     return np.arange(lo, hi, float(step))
 
 
@@ -131,6 +135,16 @@ def generate_merged_bins(bins, counts_data, counts_mc, min_counts=10):
         new_bins.append(bins[j])
         i = j
     return new_bins
+
+
+def generate_quantile_bins(values, n_bins, lo, hi):
+    """Edges at equal-probability quantiles of `values` inside [lo, hi): wide bins where the data are sparse
+    (the high-charge tail). Duplicate edges (discrete values) are dropped."""
+    v = np.asarray(values, dtype=float)
+    v = v[(v >= lo) & (v < hi)]
+    edges = np.unique(np.quantile(v, np.linspace(0.0, 1.0, int(n_bins) + 1)))
+    edges[0], edges[-1] = lo, hi
+    return edges
 
 
 def chi2_once(data_vals, mc_vals, bins, min_counts=10):
@@ -220,11 +234,51 @@ def _run_row(task):
     return (label, group) + summarise(c, d) + (n,)
 
 
+def michel_thru_tasks(group, michel_data=None, michel_mc=None, thru_data=None, thru_mc=None, *, mask="masked",
+                      require_hit=True, michel_ccb_max=0.18, michel_mc_samples=None, michel_muon_pe=None,
+                      mc_scale=None, bin_overrides=None, thru_mc_samples=None, michel_pe_max=None):
+    """(kind, label, group, (data values, MC values), bins) of the Michel and thru rows of one PMT group:
+    the selection shared by build_table and the Data/MC plots."""
+    field = f"{mask}_{group}"
+    req = require_hit and group != "total"
+    r = (mc_scale or {}).get(group, (mc_scale or {}).get("all", 1.0))
+    tasks = []
+    if michel_data is not None:
+        md_cut = michel_data["ccb"] < michel_ccb_max
+        mm_cut = michel_mc["ccb"] < michel_ccb_max
+        if michel_pe_max is not None:
+            md_cut &= michel_data["q_nomask_total"] < michel_pe_max
+            mm_cut &= michel_mc["q_nomask_total"] < michel_pe_max
+        if michel_mc_samples is not None:
+            mm_cut &= np.isin(michel_mc["sample"], list(michel_mc_samples))
+        if michel_muon_pe is not None and "muon_pe" in michel_mc:
+            lo, hi = michel_muon_pe
+            mm_cut &= (michel_mc["muon_pe"] >= lo) & (michel_mc["muon_pe"] <= hi)
+        dv = michel_data["q_" + field][md_cut]
+        mv = michel_mc["q_" + field][mm_cut] * r
+        if req:
+            dv = dv[michel_data["n_" + field][md_cut] > 0]
+            mv = mv[michel_mc["n_" + field][mm_cut] > 0]
+        tasks.append(("michel", "Michel", group, (dv, mv), binning("michel", group, bin_overrides)))
+    if thru_data is not None:
+        tm_cut = np.ones(len(thru_mc["ccb"]), dtype=bool)
+        if thru_mc_samples is not None and "sample" in thru_mc:
+            tm_cut &= np.isin(thru_mc["sample"], list(thru_mc_samples))
+        dv = thru_data["q_" + field]
+        mv = thru_mc["q_" + field][tm_cut] * r
+        if req:
+            dv = dv[thru_data["n_" + field] > 0]
+            mv = mv[thru_mc["n_" + field][tm_cut] > 0]
+        tasks.append(("thru", "Thru-mu", group, (dv, mv), binning("thru", group, bin_overrides)))
+    return tasks
+
+
 def build_table(ambe_data, ambe_mc, michel_data=None, michel_mc=None, *,
                 groups=TABLE_GROUPS, depths=DEPTHS, mask="masked", trials=1000,
                 seed=12345, rng_mode="shared", jobs=1, require_hit=True,
                 michel_ccb_max=0.18, michel_mc_samples=None, michel_muon_pe=None, mc_scale=None,
-                min_counts=10, bin_overrides=None, drop_x=()):
+                min_counts=10, bin_overrides=None, drop_x=(), michel_only=False,
+                thru_data=None, thru_mc=None, thru_mc_samples=None, michel_pe_max=None):
     """
     Rows in prd_table order: for each group, AmBe total, AmBe per depth, Michel.
     mc_scale: optional {group: factor} applied to MC cluster charge (scalar-R proxy).
@@ -232,35 +286,23 @@ def build_table(ambe_data, ambe_mc, michel_data=None, michel_mc=None, *,
     """
     mc_scale = mc_scale or {}
     tasks = []
-    md_cut = mm_cut = None
-    if michel_data is not None:
-        md_cut = michel_data["ccb"] < michel_ccb_max
-        mm_cut = michel_mc["ccb"] < michel_ccb_max
-        if michel_mc_samples is not None:
-            mm_cut &= np.isin(michel_mc["sample"], list(michel_mc_samples))
-        if michel_muon_pe is not None and "muon_pe" in michel_mc:
-            lo, hi = michel_muon_pe
-            mm_cut &= (michel_mc["muon_pe"] >= lo) & (michel_mc["muon_pe"] <= hi)
+    mt_kw = dict(mask=mask, require_hit=require_hit, michel_ccb_max=michel_ccb_max,
+                 michel_mc_samples=michel_mc_samples, michel_muon_pe=michel_muon_pe, mc_scale=mc_scale,
+                 bin_overrides=bin_overrides, thru_mc_samples=thru_mc_samples, michel_pe_max=michel_pe_max)
 
     for group in groups:
         field = f"{mask}_{group}"
         req = require_hit and group != "total"
         r = mc_scale.get(group, mc_scale.get("all", 1.0))
-        dpos = ambe_by_position(ambe_data, field, req, drop_x=drop_x)
-        mpos = ambe_by_position(ambe_mc, field, req, r, drop_x=drop_x)
-        tasks.append(("ambe_total", "AmBe total", group, (dpos, mpos),
-                      binning("ambe_total", group, bin_overrides)))
-        for depth in depths:
-            tasks.append(("ambe_depth", f"AmBe {depth:+d} cm", group, (dpos, mpos, depth),
-                          binning("ambe_depth", group, bin_overrides)))
-        if michel_data is not None:
-            dv = michel_data["q_" + field][md_cut]
-            mv = michel_mc["q_" + field][mm_cut] * r
-            if req:
-                dv = dv[michel_data["n_" + field][md_cut] > 0]
-                mv = mv[michel_mc["n_" + field][mm_cut] > 0]
-            tasks.append(("michel", "Michel", group, (dv, mv),
-                          binning("michel", group, bin_overrides)))
+        if not michel_only:
+            dpos = ambe_by_position(ambe_data, field, req, drop_x=drop_x)
+            mpos = ambe_by_position(ambe_mc, field, req, r, drop_x=drop_x)
+            tasks.append(("ambe_total", "AmBe total", group, (dpos, mpos),
+                          binning("ambe_total", group, bin_overrides)))
+            for depth in depths:
+                tasks.append(("ambe_depth", f"AmBe {depth:+d} cm", group, (dpos, mpos, depth),
+                              binning("ambe_depth", group, bin_overrides)))
+        tasks += michel_thru_tasks(group, michel_data, michel_mc, thru_data, thru_mc, **mt_kw)
 
     rows = []
     if rng_mode == "shared":
@@ -311,6 +353,26 @@ def _load_npz(path):
         return {k: f[k] for k in f.files}
 
 
+def pseudo_split(mc, sample):
+    """Even-indexed candidates of MC sample `sample` become pseudo-data; the rest stays MC (thru closure)."""
+    idx = np.flatnonzero(mc["sample"] == sample)[::2]
+    rest = np.ones(len(mc["sample"]), dtype=bool)
+    rest[idx] = False
+    return {k: v[idx] for k, v in mc.items()}, {k: v[rest] for k, v in mc.items()}
+
+
+def pseudo_michel_split(mc, sample, muon_pe=None):
+    """Even-indexed candidates of MC sample `sample` become pseudo-data (muon-PE cut applied as for MC); the rest stays MC."""
+    idx = np.flatnonzero(mc["sample"] == sample)[::2]
+    data = {k: v[idx] for k, v in mc.items()}
+    if muon_pe is not None and "muon_pe" in data:
+        keep = (data["muon_pe"] >= muon_pe[0]) & (data["muon_pe"] <= muon_pe[1])
+        data = {k: v[keep] for k, v in data.items()}
+    rest = np.ones(len(mc["sample"]), dtype=bool)
+    rest[idx] = False
+    return data, {k: v[rest] for k, v in mc.items()}
+
+
 def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
     p = argparse.ArgumentParser(prog="ambe tune chi2")
     p.add_argument("--cache-dir", help="folder with ambe_data/ambe_mc[/michel_data/michel_mc].npz "
@@ -327,7 +389,18 @@ def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
                    help="binning override scheme.group=lo,hi,step (e.g. michel.total=65,590,25); repeatable")
     p.add_argument("--drop-x", help="comma list of source x [cm] to leave out of the AmBe rows (75 = port 4)")
     p.add_argument("--no-michel", action="store_true")
+    p.add_argument("--michel-only", action="store_true", help="Michel rows only; the AmBe npz are not read")
+    p.add_argument("--michel-pseudo-data", type=int, metavar="SAMPLE",
+                   help="MC-only closure: the even-indexed candidates of Michel MC sample SAMPLE replace the Michel data "
+                        "(muon-PE cut applied); its odd half stays in the MC")
+    p.add_argument("--thru", action="store_true",
+                   help="add through-going muon rows (thru_data.npz / thru_mc.npz in the cache)")
+    p.add_argument("--thru-samples", help="comma list of thru MC dir indices to keep (default all)")
+    p.add_argument("--thru-pseudo-data", type=int, metavar="SAMPLE",
+                   help="MC-only closure: the even-indexed thru candidates of MC sample SAMPLE replace the thru data")
     p.add_argument("--tag", default="", help="suffix of the output file names")
+    p.add_argument("--plots", action="store_true",
+                   help="also draw the Michel/thru Data/MC charge plots (Doran format, MC / Data panel) per PMT group")
     a = p.parse_args(list(argv or []))
 
     fp = ctx.fit_params or {}
@@ -343,34 +416,105 @@ def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
 
     muon_pe = ([float(v) for v in a.michel_muon_pe.split(",")] if a.michel_muon_pe
                else (ctx.cuts or {}).get("michel_muon_pe"))
+    pe_max = (ctx.cuts or {}).get("michel_pe_max")
     bins = dict(fp.get("binning") or {})
     for b in a.bin:
         k, v = b.split("=")
         bins[k] = tuple(float(x) for x in v.split(","))
     cache = Path(a.cache_dir) if a.cache_dir else ctx.parquet_dir
-    ad, am = _load_npz(cache / "ambe_data.npz"), _load_npz(cache / "ambe_mc.npz")
+    ad = am = None
+    if not a.michel_only:
+        ad, am = _load_npz(cache / "ambe_data.npz"), _load_npz(cache / "ambe_mc.npz")
     md = mm = None
-    if not a.no_michel and (cache / "michel_data.npz").exists() and (cache / "michel_mc.npz").exists():
+    if a.michel_pseudo_data is not None:
+        md, mm = pseudo_michel_split(_load_npz(cache / "michel_mc.npz"), a.michel_pseudo_data, muon_pe)
+    elif not a.no_michel and (cache / "michel_data.npz").exists() and (cache / "michel_mc.npz").exists():
         md, mm = _load_npz(cache / "michel_data.npz"), _load_npz(cache / "michel_mc.npz")
 
+    td = tm = None
+    t_samples = [int(s) for s in a.thru_samples.split(",")] if a.thru_samples else fp.get("thru_mc_samples")
+    if a.thru or a.thru_pseudo_data is not None:
+        tm = _load_npz(cache / "thru_mc.npz")
+        td, tm = pseudo_split(tm, a.thru_pseudo_data) if a.thru_pseudo_data is not None else (
+            _load_npz(cache / "thru_data.npz"), tm)
     df = build_table(ad, am, md, mm, groups=groups, mask=mask, trials=trials, seed=seed,
                      rng_mode=rng_mode, jobs=a.jobs,
                      michel_ccb_max=(ctx.cuts or {}).get("michel_ccb_max", 0.18),
                      michel_mc_samples=samples, michel_muon_pe=muon_pe, mc_scale=fp.get("mc_scale"),
                      bin_overrides=bins,
-                     drop_x=tuple(int(v) for v in a.drop_x.split(",")) if a.drop_x else ())
+                     drop_x=tuple(int(v) for v in a.drop_x.split(",")) if a.drop_x else (),
+                     michel_only=a.michel_only, thru_data=td, thru_mc=tm, thru_mc_samples=t_samples,
+                     michel_pe_max=pe_max)
 
     tag = f"_{a.tag}" if a.tag else ""
     ctx.csv_dir.mkdir(parents=True, exist_ok=True)
     csv = ctx.csv_path(f"chi2_table{tag}")
     df.assign(trials=trials, seed=seed, mask=mask, rng=rng_mode, cache=str(cache),
-              michel_mc_samples=str(samples), michel_muon_pe=str(muon_pe),
+              michel_pseudo_data=str(a.michel_pseudo_data),
+              michel_mc_samples=str(samples), michel_muon_pe=str(muon_pe), michel_pe_max=str(pe_max),
+              thru=str(td is not None), thru_pseudo_data=str(a.thru_pseudo_data), thru_mc_samples=str(t_samples),
               bin_overrides=str(bins or ""), drop_x=str(a.drop_x or "")).to_csv(csv, index=False)
     text = format_table(df, trials, seed, mask)
     txt = csv.with_suffix(".txt")
     txt.write_text(text)
     print(text)
     print(f"[tune chi2] wrote {csv}\n[tune chi2] wrote {txt}")
+    if a.plots and (md is not None or td is not None):
+        note = {"michel": None if a.michel_pseudo_data is None else f"pseudo-data: MC sample {a.michel_pseudo_data}",
+                "thru": None if a.thru_pseudo_data is None else f"pseudo-data: MC sample {a.thru_pseudo_data}"}
+        plot_michel_thru(ctx, df, groups, md, mm, td, tm, trials, seed, tag, note,
+                         mask=mask, michel_ccb_max=(ctx.cuts or {}).get("michel_ccb_max", 0.18),
+                         michel_mc_samples=samples, michel_muon_pe=muon_pe, mc_scale=fp.get("mc_scale"),
+                         bin_overrides=bins, thru_mc_samples=t_samples, michel_pe_max=pe_max)
+
+
+MT_COLORS = {"michel": "tab:orange", "thru": "tab:red"}
+MT_TITLES = {"michel": "Michel electrons", "thru": "Through-going muons"}
+
+
+def plot_michel_thru(ctx, df, groups, md, mm, td, tm, trials, seed, tag, note, **kw):
+    """One balanced draw per (sample, PMT group), as one chi2 trial: equal-count random subsamples, bins merged to
+    >= 10 counts. The median chi2 / ndf over all trials comes from the chi2 table."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib as mpl
+    import matplotlib.pyplot as plt
+    from .ambe_ours import GROUP_LABELS, STEVEN_RC, draw_datamc
+
+    med = df.set_index(["row", "column"])
+    ctx.plots_dir.mkdir(parents=True, exist_ok=True)
+    panels = {}
+    for group in groups:
+        for kind, label, g, (dv, mv), bins in michel_thru_tasks(group, md, mm, td, tm, **kw):
+            rng = random.Random(_row_seed(seed, f"{label}|{g}|plot"))
+            n = min(len(dv), len(mv))
+            d = np.asarray(rng.sample(list(dv), n)); m = np.asarray(rng.sample(list(mv), n))
+            cd, _ = np.histogram(d, bins=bins); cm, _ = np.histogram(m, bins=bins)
+            fb = np.asarray(generate_merged_bins(bins, cd, cm))
+            cd, _ = np.histogram(d, bins=fb); cm, _ = np.histogram(m, bins=fb)
+            r = med.loc[(label, g)]
+            panels.setdefault(kind, []).append(
+                (g, fb, cd.astype(float), cm.astype(float), bins, f"median ({trials}) = {r.chi2:.0f} / {int(r.dof)}"))
+    with mpl.rc_context(STEVEN_RC):
+        for kind, rows in panels.items():
+            big = plt.figure(figsize=(6 * len(rows), 5))
+            gs = big.add_gridspec(1, len(rows), wspace=0.3)
+            for j, (g, fb, cd, cm, bins, mtxt) in enumerate(rows):
+                title = f"{MT_TITLES[kind]}, {GROUP_LABELS.get(g, g)}"
+                z = np.zeros_like(cd)
+                for fig, spec in ((big, gs[0, j]), (None, None)):
+                    if fig is None:
+                        fig = plt.figure(figsize=(6, 5))
+                        spec = fig.add_gridspec(1, 1)[0, 0]
+                    sg = spec.subgridspec(2, 1, height_ratios=[3, 1], hspace=0.05)
+                    draw_datamc(fig.add_subplot(sg[0]), fig.add_subplot(sg[1]), fb, cd, cm, z, z, bins,
+                                MT_COLORS[kind], title, mtxt, note.get(kind), text_xy=(0.04, 0.9), headroom=1.75)
+                    if fig is not big:
+                        out = ctx.plot_path(f"datamc_{kind}_{g}{tag}")
+                        fig.savefig(out); plt.close(fig)
+            out = ctx.plot_path(f"datamc_{kind}_groups{tag}")
+            big.savefig(out); plt.close(big)
+            print(f"[tune chi2] wrote {out} (+ one file per group)")
 
 
 def mean_ratio_table(data, mc, groups=("total", "hamamatsu", "watchboy", "lux", "etel"),

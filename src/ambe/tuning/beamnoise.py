@@ -47,17 +47,44 @@ def _cut_key(ctx: RunContext) -> str:
     return f"extended={int(ctx.cuts['extended'])},max_clusters={int(ctx.cuts['max_clusters'])},prescale={_prescale(ctx)}"
 
 
-def slim_run(ctx: RunContext, run: int, out: Path) -> dict:
-    src = Path(ctx.inputs["beamcluster_dir"]) / f"BeamCluster_{run}.root"
-    tmp = out.with_name(out.stem + ".tmp.root")
+PART_RE = re.compile(r"^BeamCluster_(\d+)_(\d+)_(\d+)\.ntuple\.root$")
+
+
+def _part_files(ctx: RunContext, run: int) -> list:
+    d = Path(ctx.inputs["beamcluster_dir"]) / str(run)
+    files = [p for p in d.glob(f"BeamCluster_{run}_*_*.ntuple.root") if PART_RE.match(p.name)] if d.is_dir() else []
+    return sorted(files, key=lambda p: int(PART_RE.match(p.name)[2]))
+
+
+def _slim(ctx: RunContext, run: int, src: Path, tmp: Path) -> list:
     r = _container(ctx, f"root -l -b -q '{MACRO}(\"{src}\",\"{tmp}\",{int(ctx.cuts['extended'])},"
                         f"{int(ctx.cuts['max_clusters'])},{_prescale(ctx)})'")
     m = SLIM_RE.search(r.stdout)
     if r.returncode != 0 or m is None or not tmp.exists():
-        raise SystemExit(f"[tune beamnoise] run {run} failed:\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
+        raise SystemExit(f"[tune beamnoise] run {run} ({src.name}) failed:\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
+    return [int(m[2]), int(m[3]), int(m[4]), int(m[5]), int(m[6]), float(m[7])]
+
+
+def slim_run(ctx: RunContext, run: int, out: Path) -> dict:
+    tmp = out.with_name(out.stem + ".tmp.root")
+    if ctx.inputs.get("beamcluster_layout", "merged") == "parts":
+        srcs = _part_files(ctx, run)
+        if not srcs:
+            raise SystemExit(f"[tune beamnoise] run {run}: no BeamCluster_{run}_<a>_<b>.ntuple.root under "
+                             f"{ctx.inputs['beamcluster_dir']}/{run}")
+        tmps = [out.with_name(f"{out.stem}.p{i}.tmp.root") for i in range(len(srcs))]
+        stats = [_slim(ctx, run, s, t) for s, t in zip(srcs, tmps)]
+        r = _container(ctx, f"hadd -f {tmp} {' '.join(str(t) for t in tmps)}")
+        if r.returncode != 0 or not tmp.exists():
+            raise SystemExit(f"[tune beamnoise] run {run} hadd failed:\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
+        for t in tmps:
+            t.unlink()
+        v = [sum(s[i] for s in stats) for i in range(5)] + [max(s[5] for s in stats)]
+    else:
+        src = Path(ctx.inputs["beamcluster_dir"]) / f"BeamCluster_{run}.root"
+        v = _slim(ctx, run, src, tmp)
     tmp.rename(out)
-    row = dict(run=run, entries=int(m[2]), beam=int(m[3]), selected=int(m[4]), kept=int(m[5]), hits=int(m[6]),
-               max_hitT=float(m[7]), cuts=_cut_key(ctx))
+    row = dict(run=run, entries=v[0], beam=v[1], selected=v[2], kept=v[3], hits=v[4], max_hitT=v[5], cuts=_cut_key(ctx))
     out.with_suffix(".json").write_text(json.dumps(row))
     print(f"[tune beamnoise] R{run}: {row['selected']}/{row['beam']} beam spills selected, {row['kept']} kept, "
           f"{row['hits']} hits", flush=True)

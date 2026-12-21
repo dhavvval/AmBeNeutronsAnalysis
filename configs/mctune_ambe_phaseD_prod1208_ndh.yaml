@@ -1,0 +1,34 @@
+run_name: mctune_ambe_phaseD_prod1208_ndh
+display_label: "MC tuning Phase D: AmBe v4 data (prod1208 reprocessing) vs Stage 2 QE scan rerun with NoDoubleHits, per PMT type"
+campaign: "MC tuning"
+description: >
+  Phase D of the MC-tuning plan (campaigns/mc-tuning/WORKLOG_mc_tuning.md), rerun on the 2026-12-08 grid
+  reprocessing of the data (EB_BC_TA_pr/full 052f264, NoDoubleHits) with the factors re-derived on it (frozen
+  2026-12-10). Same selection and chi2 as mctune_ambe_phaseD; MC = the NoDoubleHits TA rerun
+  (mctune_mc_ambe_stage2_<P>_ndh, overlay from the prod1208 6256), so data and MC share the hit finder. Our AmBe selection, same as the step-3
+  forward fold (configs/step3_ambe2v4_bkgnorm.yaml): TA ClusterFinder 20 ns / 5 hits + C++ time merge clusters with
+  time in 2-67 us on veto-passing triggers, data IC-gated 700-1200, no PE / charge-balance box. MC = the Stage 2
+  scan points (one 6256 dummy trigger overlaid per event = the accidentals); data minus false starts = F_rsb_g(run) x
+  veto-passing IC-gated 6264 clusters (frozen factors, md5 checked). Charge per PMT type from Cluster_HitChankey /
+  Cluster_HitPE and the geometry CSV; the 15 documented OFF PMTs masked on both sides. chi2 = Doran's resampled
+  shape chi2 with the false-start histogram subtracted (src/ambe/tuning/ambe_ours.py).
+output_root: ambe_output
+
+tune_ambe:
+  data_config: configs/data_ambe2v4_prod1208_nobox.yaml
+  data_method: clusterfinder_tree
+  gate: ic
+  factors_csv: ambe_output/ambe_data/AmBe2.0v4_prod1208/csv/nosourcenorm_icrun_factors.csv
+  factors_md5: 6a36b953e2775ba831c381441c010da4
+  background_run: 6264
+  window_ns: [2000, 67000]
+  mc_method: clusterfinder
+  mc_configs:
+    qe1p20_ce1: configs/mctune_mc_ambe_stage2_qe1p20_ce1_ndh.yaml
+    qe1p40_ce1: configs/mctune_mc_ambe_stage2_qe1p40_ce1_ndh.yaml
+    qe1p60_ce1: configs/mctune_mc_ambe_stage2_qe1p60_ce1_ndh.yaml
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/nbrun/run_agreement/lib/FullTankPMTGeometry.csv
+  dead_mask: [333, 337, 342, 343, 345, 346, 349, 352, 358, 359, 408, 416, 431, 444, 445]
+  groups: [total, hamamatsu, watchboy, watchman, lux, etel, lux_etel]
+  n_trials: 1000
+  seed: 12345

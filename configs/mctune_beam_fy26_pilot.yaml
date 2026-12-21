@@ -1,0 +1,13 @@
+run_name: mctune_beam_fy26_pilot
+campaign: "MC tuning"
+description: >
+  FY26 beam Michel / through-going selection (`ambe tune extract --parts beam`) on the local BeamCluster pilot
+  (EB_BC_TA_pr/full integration/production-fy26beam 7cb9ac7, beam_noLAPPD, BRFFitVersion 1): R5933 p1-2, R6079 p1-5.
+  Format check only (2 + 5 parts); no POT csv for FY26, POT columns = recorded TOR875/TOR860 sums.
+output_root: ambe_output
+inputs:
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/FullTankPMTGeometry.csv
+  beamcluster_dir: /exp/annie/data/users/dajana/mc-tuning/fy26beam_pilot/bc_links
+  run_list: /exp/annie/app/users/dajana/EB_BC_TA_work/fy26beam/grid/fy26_runlist.txt
+cuts:
+  beam: {}
