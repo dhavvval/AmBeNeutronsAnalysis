@@ -18,10 +18,31 @@ from .context import RunContext
 PathLike = Union[str, Path]
 
 
+EXCLUDED_INPUTS = Path(__file__).resolve().parents[2] / "configs" / "excluded_inputs.txt"
+
+
+def excluded_patterns() -> List[str]:
+    if not EXCLUDED_INPUTS.exists():
+        return []
+    return [ln.split("#")[0].strip() for ln in EXCLUDED_INPUTS.read_text().splitlines()
+            if ln.split("#")[0].strip()]
+
+
+def drop_excluded(files: Sequence[Path]) -> List[Path]:
+    """Remove files listed in configs/excluded_inputs.txt, naming each one (loud, like filter_files_with_tree)."""
+    import fnmatch
+    pats = excluded_patterns()
+    keep = [p for p in files if not any(fnmatch.fnmatch(str(p), pat) for pat in pats)]
+    for p in sorted(set(files) - set(keep)):
+        print(f"[inputs] EXCLUDED by {EXCLUDED_INPUTS.name}: {p}")
+    return keep
+
+
 def resolve_inputs(patterns: Union[PathLike, Sequence[PathLike]]) -> List[Path]:
     """
     Expand a single path-or-glob (or a list of them) into a sorted list of
-    existing files. Raises FileNotFoundError if nothing matches.
+    existing files, minus those listed in configs/excluded_inputs.txt.
+    Raises FileNotFoundError if nothing matches.
     """
     if isinstance(patterns, (str, Path)):
         patterns = [patterns]
@@ -34,6 +55,9 @@ def resolve_inputs(patterns: Union[PathLike, Sequence[PathLike]]) -> List[Path]:
         if not matches:
             raise FileNotFoundError(f"no files match: {pat}")
         resolved.extend(matches)
+    resolved = drop_excluded(resolved)
+    if not resolved:
+        raise FileNotFoundError(f"every file matching {list(patterns)} is in {EXCLUDED_INPUTS}")
     return resolved
 
 

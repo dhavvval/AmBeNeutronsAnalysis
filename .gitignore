@@ -40,6 +40,7 @@ logs/
 # root -- ignore those so git carries exactly one copy of each script. The per-deck
 # documentation is tracked under docs/presentations instead.
 PRESENTATION_PLOTS/*.py
+PRESENTATION_PLOTS/
 
 # CSVs that are outputs (keep CSVs under configs/ or tests/ if they're inputs)
 *.csv

@@ -8,7 +8,6 @@ After `pip install -e .`, a user can run:
     ambe mc process   --config configs/mc_ambe_v3fix_wf_dtho6256.yaml
     ambe mc capture   --config configs/mc_ambe_v3fix_wf_dtho6256.yaml
     ambe stats foldeff --config configs/step3_ambe2v4_bkgnorm.yaml --fold-model forward --stage data
-    ambe plots basic  --config configs/data_ambe2v4_all28_box.yaml
 
 Each subcommand dispatches to a function in the corresponding module that
 accepts (ctx: RunContext, args: argparse.Namespace). Subcommands are registered
@@ -94,6 +93,11 @@ def _load(dotted: str) -> Callable:
 
 
 def main(argv=None):
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] in (["impact"], ["freeze"]):
+        from .lineage import main as lineage_main
+        return lineage_main(raw)
+
     parser = argparse.ArgumentParser(
         prog="ambe",
         description="ANNIE AmBe neutron analysis toolkit.",
@@ -115,6 +119,9 @@ def main(argv=None):
     args, extra = parser.parse_known_args(argv)
 
     ctx = load_context(args.config)
+    from .lineage import check_run_dir
+    from .paths import output_root
+    check_run_dir(output_root(ctx.output_root) / ctx.run_name)
     print(ctx.summary(), flush=True)
 
     key = tuple(args._target.split(":"))
