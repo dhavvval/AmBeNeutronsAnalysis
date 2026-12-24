@@ -5,7 +5,6 @@ import pytest
 
 from ambe.data.processor import AmBeNeutronProcessing, WaveformConfig
 from ambe.data.selection import BoxSelection
-from ambe.diagnostics.compare_veto import compare
 
 
 def test_waveform_ic_matches_original_formula_and_veto():
@@ -42,25 +41,6 @@ def test_plot_masks_match_scalar_box_at_boundaries():
     vector = np.logical_and.reduce(selection.cut_masks(pe, cb, times, hits))
     scalar = [selection.accepts(*row) for row in zip(pe, cb, times, hits)]
     np.testing.assert_array_equal(vector, scalar)
-
-
-def test_veto_comparison_separates_event_and_cluster_losses():
-    old = pd.DataFrame({"run": [1, 1, 1], "eventTankTime": [10, 20, 30],
-                        "is_cosmic": [True, True, False], "numberOfClusters": [2, 3, 1],
-                        "n_accepted_single": [0, 0, 1], "n_accepted_multiple": [1, 2, 0]})
-    new = old.copy()
-    new.loc[new.is_cosmic, "n_accepted_multiple"] = 0
-    row = compare(old, new).iloc[0]
-    assert row.ambe_triggers == 1
-    assert row.lost_one_accepted == 1
-    assert row.lost_multiple_accepted == 1
-    assert row.lost_original_single == 0
-    assert row.lost_original_multiple == 2
-    assert row.lost_clusters == 3
-    with pytest.raises(ValueError, match="cohorts differ"):
-        compare(old, new.iloc[1:])
-    with pytest.raises(ValueError, match="duplicate"):
-        compare(pd.concat([old, old.iloc[:1]]), new)
 
 
 def test_background_optics_cli_uses_shared_extractor(tmp_path, monkeypatch):

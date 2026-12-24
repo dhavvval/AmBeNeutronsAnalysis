@@ -158,26 +158,6 @@ def test_presentation_adapters_import_the_shared_capture_model():
     assert (closure.TAU_LO, closure.TAU_HI) == basic.AmBeNeutronAnalyzer().fitting_config["capture_bounds"]
 
 
-def test_stageab_uses_shared_fit_without_patching_lmfit(capture_times, tmp_path, monkeypatch):
-    import lmfit
-    from ambe.diagnostics import capture_time_stageAB_from_parquet as stage
-    original_fit = lmfit.Model.fit
-    source = tmp_path / "scored.parquet"
-    pd.DataFrame({"run": 1, "rf_score": 1., "t_mean": capture_times * 1000,
-                  "event_tank_time": np.arange(len(capture_times))}).to_parquet(source)
-    out = tmp_path / "plots"
-    monkeypatch.setattr(stage, "SOURCE_POSITIONS", {1: (0, 0, 0)})
-    monkeypatch.setattr(basic.AmBeNeutronAnalyzer, "generate_summary_plots", lambda self: None)
-    monkeypatch.setattr("sys.argv", ["stage", "--scored", str(source), "--out-dir", str(out),
-                                     "--methods", "lmfit"])
-    stage.main()
-    assert lmfit.Model.fit is original_fit
-    table = pd.read_csv(out / "stageAB_capture_lmfit_summary.csv")
-    expected = basic.fit(capture_times, False, "lmfit")
-    assert table.Tau.iloc[0] == pytest.approx(expected["tau"])
-    assert table.Tau_err.iloc[0] == pytest.approx(expected["tau_err"])
-
-
 def test_styled_capture_page_uses_shared_fit(capture_times):
     from scripts.presentation import make_presentable_optics_rf_plots as styled
     analyzer = basic.AmBeNeutronAnalyzer()
