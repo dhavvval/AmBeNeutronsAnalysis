@@ -364,8 +364,12 @@ def _mchit_truth(chain, tids, status: int, noise: int):
 
 def _process_single_file(root_path: Path, tree_name: str, verbose: bool,
                           max_events: Optional[int] = None, hit_source: Optional[str] = None,
-                          dp_offset_ns: Optional[float] = None, reco_shift_ns: float = 0.0):
-    """Read one ROOT file; return (pulse_df, cluster_df)."""
+                          dp_offset_ns: Optional[float] = None, reco_shift_ns: float = 0.0,
+                          ta_overlay: bool = False, cf_hit_rows: Optional[list] = None):
+    """Read one ROOT file; return (pulse_df, cluster_df).
+    ta_overlay: hits added by DummyTriggerHitsOverlay (no true MCHit, no lineage, not dark noise)
+    get is_overlay = 1 and truth_class 0 instead of 'untraced'.
+    cf_hit_rows: if a list, ClusterFinder's own hit lists (Cluster_HitChankey/HitT) are appended to it."""
     with uproot.open(str(root_path)) as f:
         if tree_name not in f:
             raise KeyError(f"Tree {tree_name!r} not in {root_path}")
@@ -394,10 +398,19 @@ def _process_single_file(root_path: Path, tree_name: str, verbose: bool,
             print(f"[mc.processor] WARN {root_path.name}: no DirectParent branches — "
                   "all hits will be labeled as untraced dark noise")
 
+        if ta_overlay and not (hit_source == "mchit" and "hitNTrueMCHits" in available):
+            raise SystemExit(f"[mc.processor] truth.ta_overlay needs truth.hit_source=mchit and the "
+                             f"hitNTrueMCHits branch (WaveformTruth_fill 1); {root_path.name} lacks it")
+        ch_br = ["Cluster_HitChankey", "Cluster_HitT"]
+        if cf_hit_rows is not None and not set(ch_br) <= available:
+            raise SystemExit(f"[mc.processor] capture_truth.cf_membership=exact needs {ch_br} in {root_path.name}")
+
         hit_arr     = t.arrays(wanted_hit,     library="ak")
         dp_arr      = t.arrays(wanted_dp,      library="ak") if has_dp else None
         cluster_arr = t.arrays(wanted_cluster, library="ak") if wanted_cluster else None
         hl_arr      = t.arrays(HIT_LINEAGE_BRANCHES, library="ak") if hit_source == "mchit" else None
+        nt_arr      = t["hitNTrueMCHits"].array(library="ak") if ta_overlay else None
+        ch_arr      = t.arrays(ch_br, library="ak") if cf_hit_rows is not None else None
 
     n = len(hit_arr)
     if max_events is not None:
@@ -475,6 +488,8 @@ def _process_single_file(root_path: Path, tree_name: str, verbose: bool,
                 raise SystemExit(f"[mc.processor] {root_path.name} event {event_id}: hitLineage arrays do not decode")
             h_stat  = np.asarray(hl_arr["hitLineageStatus"][i], dtype=int)
             h_dn    = np.asarray(hl_arr["hitIsDarknoise"][i], dtype=int)
+        if nt_arr is not None:
+            h_ntrue = np.asarray(nt_arr[i], dtype=int)
 
         # Emit one row per detector hit
         for j in range(len(hit_ck)):
@@ -490,6 +505,9 @@ def _process_single_file(root_path: Path, tree_name: str, verbose: bool,
             else:
                 (cls, dn, tid, pdg, untraced, _, bg_cls, bg_pdg, bg_tid,
                  root_pdg, lin_status, lin_chain, lin_tids) = dp
+            is_ov = bool(nt_arr is not None and h_ntrue[j] == 0 and not lin_chain and h_dn[j] == 0)
+            if is_ov:
+                untraced = False
             fail_reason = dp_fail
             dp_origin_pdg, dp_k = first_non_em_pdg(dp[11])
             dp_origin_tid = int(dp[12][dp_k]) if len(dp[12]) == len(dp[11]) and dp_k < len(dp[12]) else -5
@@ -561,6 +579,8 @@ def _process_single_file(root_path: Path, tree_name: str, verbose: bool,
                 "origin_child_trackID": origin_child_tid,
                 "lineage_tids":         ",".join(str(int(x)) for x in lin_tids),
             })
+            if nt_arr is not None:
+                pulse_rows[-1]["is_overlay"] = int(is_ov)
 
         # ClusterFinder sidecar
         if cluster_arr is not None:
@@ -575,6 +595,11 @@ def _process_single_file(root_path: Path, tree_name: str, verbose: bool,
                     "clusterPE":   float(cpe),
                     "clusterHits": int(ch),
                 })
+        if ch_arr is not None:
+            for cidx, (cks, cts) in enumerate(zip(ch_arr["Cluster_HitChankey"][i], ch_arr["Cluster_HitT"][i])):
+                cks = np.asarray(cks, dtype=int)
+                cf_hit_rows.append(pd.DataFrame({"eventID": event_id, "cluster_idx": cidx, "pmtID": cks,
+                                                 "t": np.asarray(cts, dtype=float) + reco_shift_ns}))
 
     events = pd.DataFrame({"eventNumber": np.asarray(hit_arr["eventNumber"][:n], dtype=int),
                            "n_hits": np.asarray(ak.num(hit_arr["hitT"][:n]), dtype=int)})
@@ -641,9 +666,13 @@ def run(ctx: RunContext, tree_name: str = "Event", verbose: bool = True,
 
     pulses_path   = ctx.parquet_path(f"{ctx.run_name}__pulses")
     clusters_path = ctx.parquet_path(f"{ctx.run_name}__clusterfinder")
+    cf_hits_path  = ctx.parquet_path(f"{ctx.run_name}__clusterfinder_hits")
+    exact_cf = ((ctx.extra.get("capture_truth") or {}).get("cf_membership", "window") == "exact")
+    ta_overlay = bool((ctx.extra.get("truth") or {}).get("ta_overlay", False))
 
     pulse_writer   = None
     cluster_writer = None
+    cf_hits_writer = None
     event_parts = []
     event_id_offset = 0
     total_hits = 0
@@ -670,9 +699,14 @@ def run(ctx: RunContext, tree_name: str = "Event", verbose: bool = True,
         print(f"[mc.processor] mc_clock: analysis clock emission + {clock_ns:g} ns, "
               f"MC hit/cluster times shifted by {reco_shift_ns:+g} ns")
     for k, rp in enumerate(root_files):
+        cf_hit_rows = [] if exact_cf else None
         pf, cf, ev = _process_single_file(rp, tree_name, verbose, max_events=max_events,
                                           hit_source=hit_source, dp_offset_ns=dp_offset_ns,
-                                          reco_shift_ns=reco_shift_ns)
+                                          reco_shift_ns=reco_shift_ns, ta_overlay=ta_overlay,
+                                          cf_hit_rows=cf_hit_rows)
+        cfh = pd.concat(cf_hit_rows, ignore_index=True) if cf_hit_rows else None
+        if cfh is not None:
+            cfh["_source_file"] = rp.name
         pf["_source_file"] = rp.name
         cf["_source_file"] = rp.name
         ev["_source_file"] = rp.name
@@ -683,6 +717,8 @@ def run(ctx: RunContext, tree_name: str = "Event", verbose: bool = True,
             pf["eventID"] = pf["eventID"] + event_id_offset
             if len(cf):
                 cf["eventID"] = cf["eventID"] + event_id_offset
+            if cfh is not None:
+                cfh["eventID"] = cfh["eventID"] + event_id_offset
             if verbose:
                 print(f"[mc.processor]   eventID offset +{event_id_offset} applied to {rp.name}")
         if len(pf):
@@ -745,11 +781,22 @@ def run(ctx: RunContext, tree_name: str = "Event", verbose: bool = True,
             if cluster_writer is None:
                 cluster_writer = pq.ParquetWriter(clusters_path, cf_tbl.schema)
             cluster_writer.write_table(cf_tbl)
+        if cfh is not None and len(cfh):
+            cfh_tbl = pa.Table.from_pandas(cfh, preserve_index=False)
+            if cf_hits_writer is None:
+                cf_hits_writer = pq.ParquetWriter(cf_hits_path, cfh_tbl.schema)
+            cf_hits_writer.write_table(cfh_tbl)
 
     if pulse_writer:
         pulse_writer.close()
     if cluster_writer:
         cluster_writer.close()
+    if cf_hits_writer:
+        cf_hits_writer.close()
+        if verbose:
+            print(f"[mc.processor] wrote ClusterFinder hit lists -> {cf_hits_path}")
+    if ta_overlay and verbose:
+        print("[mc.processor] truth.ta_overlay: DummyTriggerHitsOverlay hits flagged is_overlay=1")
     if event_parts:
         pd.concat(event_parts, ignore_index=True).to_parquet(
             ctx.parquet_path(f"{ctx.run_name}__events"), index=False)

@@ -135,3 +135,44 @@ def test_hit_efficiency_accounting():
     assert objs.n_hits[cap7] - d["hits_clustered"][cap7] == 1
     cl1 = [r for r in rows if r["cluster_id"] == 1][0]
     assert cl1["n_owner_hits"] == 12 and abs(cl1["owner_pe_frac"] - 12 / 13) < 1e-9
+
+
+def test_exact_cf_masks_shared_hits_and_overlay_column():
+    from ambe.mc.capture_truth import exact_cf_masks
+    df = _event()
+    df["pmtID"] = np.arange(len(df)) + 100
+    df["is_overlay"] = 0
+    df.loc[df.t.between(10000, 10040), "is_overlay"] = 1
+    cap = df[df.t.between(10000, 10040)]
+    shared = cap.iloc[[0]]
+    ch = pd.concat([cap.assign(cluster_idx=0),
+                    shared.assign(cluster_idx=1),
+                    df[df.t.between(30000, 30040)].assign(cluster_idx=1),
+                    pd.DataFrame({"pmtID": [9999], "t": [1.0], "cluster_idx": [1]})], ignore_index=True)
+    masks = exact_cf_masks(df, ch[["pmtID", "t", "cluster_idx"]])
+    assert sorted(masks) == [0, 1]
+    assert masks[0].sum() == len(cap) and masks[1].sum() == 7      # 6 + the shared hit; unknown hit ignored
+    assert (masks[0] & masks[1]).sum() == 1
+    cfg = dict(DEFAULTS)
+    obj, objs = build_truth_objects(df, np.array([10000.0, 30000.0]), 10.0, cfg)
+    rows, _ = match_clusters_to_objects({"clusterfinder": masks}, obj, objs, df, cfg, "plurality")
+    r0 = [r for r in rows if r["cluster_id"] == 0][0]
+    assert r0["n_hits"] == len(cap) and r0["comp_overlay"] == len(cap)
+
+
+def test_michel_ref_event_tags_dark_muon_decay():
+    rows = []
+    for t in np.linspace(0, 20, 10):                             # pi+ light (prompt)
+        rows.append(dict(t=t, origin_pdg=211, origin_trackID=4, origin_child_trackID=-5))
+    for t in np.linspace(3000, 3020, 9):                         # e+ of a below-threshold mu+ (no mu light)
+        rows.append(dict(t=t, origin_pdg=-13, origin_trackID=6, origin_child_trackID=901))
+    for t in np.linspace(5, 25, 12):                             # a primary muon and its prompt delta ray
+        rows.append(dict(t=t, origin_pdg=13, origin_trackID=2, origin_child_trackID=-5))
+    for t in np.linspace(8, 28, 4):
+        rows.append(dict(t=t, origin_pdg=13, origin_trackID=2, origin_child_trackID=77))
+    df = pd.DataFrame(rows).assign(pe=1.0, truth_class=5, is_untraced=0,
+                                   ancestor_trackID=-5, ancestor_pdg=-5)
+    cls = lambda ref: sorted(build_truth_objects(df, np.array([]), 0.0,
+                                                 dict(DEFAULTS, _full_window=True, michel_ref=ref))[1].obj_class)
+    assert cls("muon") == ["muon", "muon", "pion_charged"]
+    assert cls("event") == ["michel", "muon", "pion_charged"]
