@@ -17,7 +17,7 @@ Before/after figures of the MC build-up at one source position (opt-in; reads th
 - --onoff-off/--onoff-on: data vs the same MC events processed without and with the 6256 hit overlay (ANNIEEvent
   trees): cluster time, charge, hits, charge balance and clusters per trigger (onoff_* figures and csv).
 
-Writes plots/overlay_steps/{mult,time,pe,hits}_steps, datamc_{mult,time,pe,hits}_steps, icspec_alpha_vs_F
+Writes plots/overlay_steps/{mult,time,pe,hits}_steps, datamc_{mult,time,pe,hits}_steps_mcoverdata, icspec_alpha_vs_F
 (.png, .pdf) and csv/overlaysteps_{mult,moves,clusters,datamc,datamc_stats,icspec_alpha_vs_F}.csv.
 """
 from __future__ import annotations
@@ -247,7 +247,7 @@ DM_STYLE = {"mc_captures": (fd.THIRD_C, "--", "MC before: true-capture clusters 
 
 def datamc_figures(d: Path, f: dict, dm: pd.DataFrame, st: pd.DataFrame):
     import matplotlib.pyplot as plt
-    from ..plotting import draw_ratio, main_resid_axes
+    from ..plotting import draw_ratio, draw_ref_lines, main_resid_axes, ratio_half_width, ratio_values
     sym, sfx = _fs(f)
     data_line = f"data: runs {f['runs']}, AmBe triggers, {sym} × 6264 subtracted; MC: waveform MC with the 6256 hit overlay"
     for var in ("time", "pe", "hits"):
@@ -259,6 +259,7 @@ def datamc_figures(d: Path, f: dict, dm: pd.DataFrame, st: pd.DataFrame):
         dd, sd = q.data.to_numpy(float), np.sqrt(np.clip(q.data_var.to_numpy(float), 0, None))
         fig, am, ar = main_resid_axes(figsize=(9.0, 7.0))
         am, ar = am[0, 0], ar[0, 0]
+        series = []
         for name in ("mc_captures", "mc_all"):
             s = st[(st["var"] == var) & (st["sample"] == name)].iloc[0]
             m = q[name].to_numpy(float) * s.scale
@@ -266,8 +267,11 @@ def datamc_figures(d: Path, f: dict, dm: pd.DataFrame, st: pd.DataFrame):
             i0, i1 = np.where(sel)[0][[0, -1]]
             fd._hstep(am, ed[i0:i1 + 2], m[i0:i1 + 1], None, c,
                       f"{lab}: mean {s['mean']:.2f}, χ²/ndf {s.chi2:.0f}/{s.ndf}", ls=ls)
-            draw_ratio(ar, xc[sel], dd[sel], sd[sel], m[sel], np.sqrt(m[sel] * s.scale), label="data / MC",
-                       color=c)
+            series.append((m[sel], np.sqrt(m[sel] * s.scale), c))
+        hw = ratio_half_width([ratio_values(mm, sm, dd[sel], sd[sel]) for mm, sm, _ in series])
+        for mm, sm, c in series:
+            draw_ratio(ar, xc[sel], mm, sm, dd[sel], sd[sel], label="MC / Data", color=c, half_width=hw)
+        draw_ref_lines(ar)
         s0 = st[(st["var"] == var)].iloc[0]
         fd._pts(am, xc[sel], dd[sel], sd[sel], f"data: mean {s0.data_mean:.2f}")
         am.set_ylabel("clusters per bin")
@@ -275,8 +279,8 @@ def datamc_figures(d: Path, f: dict, dm: pd.DataFrame, st: pd.DataFrame):
         am.legend(frameon=False, fontsize=9)
         ar.set_xlabel(fd.XLAB[var])
         name = {"time": "cluster time", "pe": "cluster charge", "hits": "hits per cluster"}[var]
-        _save(d, fig, f"datamc_{var}_steps{sfx}", f"{f['where']}: {name}, data vs MC before and after the overlay",
-              f"{data_line}; MC shape-normalised to the data in {lo:g}–{hi:g}; lower panel = data / MC")
+        _save(d, fig, f"datamc_{var}_steps_mcoverdata{sfx}", f"{f['where']}: {name}, data vs MC before and after the overlay",
+              f"{data_line}; MC shape-normalised to the data in {lo:g}–{hi:g}; lower panel = MC / Data")
     q = dm[dm["var"] == "mult"]
     x = 0.5 * (q.lo + q.hi).to_numpy(float)
     NA, N = float(q.N_A.iloc[0]), float(q.mc_events.iloc[0])
@@ -299,13 +303,11 @@ def datamc_figures(d: Path, f: dict, dm: pd.DataFrame, st: pd.DataFrame):
             c, ls, lw = MULT_STYLE[style]
             fd._hstep(am, e, q[name].to_numpy(float) / N, None, c, f"{lab} (mean {s['mean']:.3f})", ls=ls, lw=lw)
         m = q[final].to_numpy(float) / N
-        er = np.hypot(sd / m, dd * np.sqrt(m / N) / m ** 2)
-        ar.errorbar(x, dd / m, er, fmt="o", ms=5, lw=1.0, capsize=0, color=fd.DATA_C)
+        draw_ratio(ar, x, m, np.sqrt(m / N), dd, sd, label="MC / Data", color=fd.DATA_C, ms=5, lw=1.0)
+        draw_ref_lines(ar)
         am.errorbar(x, dd, sd, fmt="o", ms=5, lw=1.2, capsize=0, color=fd.DATA_C, zorder=3,
                     label=f"data (mean {st[st['var'] == 'mult'].data_mean.iloc[0]:.3f})")
-        ar.set_ylim(0.0, 2.5)
-        ar.set_yticks([0.5, 1.0, 1.5, 2.0])
-        ar.set_ylabel("data / MC", fontsize=13)
+        ar.set_ylabel("MC / Data", fontsize=13)
         ar.tick_params(labelsize=12)
         _mult_axes(am, x, "", "fraction of triggers / events")
         am.set_ylim(1e-5, 20.0)
@@ -313,7 +315,8 @@ def datamc_figures(d: Path, f: dict, dm: pd.DataFrame, st: pd.DataFrame):
         am.tick_params(labelbottom=False)
         ar.set_xticks(x, ["0", "1", "2", "3", "≥4"][:len(x)], fontsize=12)
         ar.set_xlabel("clusters per trigger (data) or per event (MC)", fontsize=13)
-        _save(d, fig, out + sfx, f"{f['where']}: {title}", f"{data_line}; no normalisation; lower panel = data / ({rlab})")
+        _save(d, fig, out + "_mcoverdata" + sfx, f"{f['where']}: {title}",
+              f"{data_line}; no normalisation; lower panel = ({rlab}) / Data")
 
 
 def accidentals(su: ff.Setup, f: dict, D: fd.Data, mult: pd.DataFrame, dm: pd.DataFrame) -> pd.DataFrame:
@@ -766,7 +769,7 @@ def onoff(su: ff.Setup, f: dict, D: fd.Data, off: list, on: list, label: str) ->
 
 def onoff_figures(d: Path, dm: pd.DataFrame, st: pd.DataFrame):
     import matplotlib.pyplot as plt
-    from ..plotting import draw_ratio, main_resid_axes
+    from ..plotting import draw_ratio, draw_ref_lines, main_resid_axes, ratio_half_width, ratio_values
     s0 = st.iloc[0]
     sym, sfx = _fs(dict(fs_col=s0["fs_col"]))
     so, sn = (st[st["sample"] == k].iloc[0] for k in ("mc_off", "mc_on"))
@@ -784,21 +787,26 @@ def onoff_figures(d: Path, dm: pd.DataFrame, st: pd.DataFrame):
         dd, sd = q.data.to_numpy(float), np.sqrt(np.clip(q.data_var.to_numpy(float), 0, None))
         fig, am, ar = main_resid_axes(figsize=(9.0, 7.0))
         am, ar = am[0, 0], ar[0, 0]
+        series = []
         for name in ("mc_off", "mc_on"):
             s = st[(st["var"] == var) & (st["sample"] == name)].iloc[0]
             m = q[name].to_numpy(float) * s.scale
             c, ls, lab = ONOFF_STYLE[name]
             fd._hstep(am, ed[i0:i1 + 2], m[i0:i1 + 1], None, c,
                       f"{lab}: mean {s['mean']:.2f}, χ²/ndf {s.chi2:.0f}/{s.ndf}", ls=ls)
-            draw_ratio(ar, xc[sel], dd[sel], sd[sel], m[sel], np.sqrt(m[sel] * s.scale), label="data / MC", color=c)
+            series.append((m[sel], np.sqrt(m[sel] * s.scale), c))
+        hw = ratio_half_width([ratio_values(mm, sm, dd[sel], sd[sel]) for mm, sm, _ in series])
+        for mm, sm, c in series:
+            draw_ratio(ar, xc[sel], mm, sm, dd[sel], sd[sel], label="MC / Data", color=c, half_width=hw)
+        draw_ref_lines(ar)
         s = st[st["var"] == var].iloc[0]
         fd._pts(am, xc[sel], dd[sel], sd[sel], f"data: mean {s.data_mean:.2f}")
         am.set_ylabel("clusters per bin")
         am.set_ylim(0, am.get_ylim()[1] * 1.25)
         am.legend(frameon=False, fontsize=9)
         ar.set_xlabel(fd.XLAB.get(var, ONOFF_NAME[var]))
-        _save(d, fig, f"onoff_{var}{sfx}", f"{s0['where']}: {ONOFF_NAME[var]}, before and after the 6256 hit overlay",
-              f"{data_line}\n{mc_line}\nMC shape-normalised to the data in {lo:g}–{hi:g}; lower panel = data / MC")
+        _save(d, fig, f"onoff_{var}_mcoverdata{sfx}", f"{s0['where']}: {ONOFF_NAME[var]}, before and after the 6256 hit overlay",
+              f"{data_line}\n{mc_line}\nMC shape-normalised to the data in {lo:g}–{hi:g}; lower panel = MC / Data")
     q = dm[dm["var"] == "mult"]
     x = 0.5 * (q.lo + q.hi).to_numpy(float)
     NA = float(q.N_A.iloc[0])
@@ -811,13 +819,11 @@ def onoff_figures(d: Path, dm: pd.DataFrame, st: pd.DataFrame):
         c, ls, lab = ONOFF_STYLE[name]
         fd._hstep(am, e, q[name].to_numpy(float) / s.events, None, c, f"{lab} (mean {s['mean']:.3f})", ls=ls, lw=1.8)
     m = q.mc_on.to_numpy(float) / sn.events
-    er = np.hypot(sd / m, dd * np.sqrt(m / sn.events) / m ** 2)
-    ar.errorbar(x, dd / m, er, fmt="o", ms=5, lw=1.0, capsize=0, color=fd.DATA_C)
+    draw_ratio(ar, x, m, np.sqrt(m / sn.events), dd, sd, label="MC / Data", color=fd.DATA_C, ms=5, lw=1.0)
+    draw_ref_lines(ar)
     am.errorbar(x, dd, sd, fmt="o", ms=5, lw=1.2, capsize=0, color=fd.DATA_C, zorder=3,
                 label=f"data (mean {st[st['var'] == 'mult'].data_mean.iloc[0]:.3f})")
-    ar.set_ylim(0.0, 2.5)
-    ar.set_yticks([0.5, 1.0, 1.5, 2.0])
-    ar.set_ylabel("data / MC", fontsize=13)
+    ar.set_ylabel("MC / Data", fontsize=13)
     ar.tick_params(labelsize=12)
     _mult_axes(am, x, "", "fraction of triggers / events")
     am.set_ylim(1e-5, 20.0)
@@ -825,8 +831,8 @@ def onoff_figures(d: Path, dm: pd.DataFrame, st: pd.DataFrame):
     am.tick_params(labelbottom=False)
     ar.set_xticks(x, ["0", "1", "2", "3", "≥4"][:len(x)], fontsize=12)
     ar.set_xlabel("clusters per trigger (data) or per event (MC)", fontsize=13)
-    _save(d, fig, f"onoff_mult{sfx}", f"{s0['where']}: clusters per trigger, before and after the 6256 hit overlay",
-          f"{data_line}\n{mc_line}\nno normalisation; lower panel = data / (MC after)")
+    _save(d, fig, f"onoff_mult_mcoverdata{sfx}", f"{s0['where']}: clusters per trigger, before and after the 6256 hit overlay",
+          f"{data_line}\n{mc_line}\nno normalisation; lower panel = (MC after) / Data")
 
 
 def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):

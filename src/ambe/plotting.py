@@ -128,11 +128,8 @@ def draw_diff(ax, x, a, sa, b, sb, label: str = "difference", floor: float = 0.0
     return d, e
 
 
-def draw_ratio(ax, x, a, sa, b, sb=None, label: str = "data / MC", floor: float = 0.1, cap: float = 1.0,
-               logy: bool = False, **kw):
-    """Residual a / b with error sqrt((sa/b)^2 + (a sb/b^2)^2) as small points with error bars; bins with b <= 0 are
-    left out. Linear axis: symmetric about 1, half-width between floor and cap (points beyond are drawn at the edge).
-    Returns the ratio array."""
+def ratio_values(a, sa, b, sb=None):
+    """a / b and its error sqrt((sa/b)^2 + (a sb/b^2)^2); NaN where b <= 0."""
     import numpy as np
     a, sa, b = (np.asarray(v, float) for v in (a, sa, b))
     sb = np.zeros_like(b) if sb is None else np.asarray(sb, float)
@@ -140,6 +137,26 @@ def draw_ratio(ax, x, a, sa, b, sb=None, label: str = "data / MC", floor: float 
     bb = np.where(ok, b, 1.0)
     r = np.where(ok, a / bb, np.nan)
     e = np.where(ok, np.sqrt((sa / bb) ** 2 + (a * sb / bb ** 2) ** 2), np.nan)
+    return r, e
+
+
+def ratio_half_width(series, floor: float = 0.1, cap: float = 1.0) -> float:
+    """Common half-width about 1 for several (ratio, error) pairs drawn on one panel."""
+    import numpy as np
+    w = [np.abs(r - 1) + e for r, e in series]
+    w = np.concatenate([v[np.isfinite(v)] for v in w]) if w else np.array([])
+    return float(np.clip(1.15 * w.max(), floor, cap)) if w.size else floor
+
+
+def draw_ratio(ax, x, a, sa, b, sb=None, label: str = "data / MC", floor: float = 0.1, cap: float = 1.0,
+               logy: bool = False, half_width: Optional[float] = None, **kw):
+    """Residual a / b with error sqrt((sa/b)^2 + (a sb/b^2)^2) as small points with error bars; bins with b <= 0 are
+    left out. Linear axis: symmetric about 1, half-width between floor and cap, or half_width when given (use
+    ratio_half_width for several series on one panel). Points beyond the range are drawn as open triangles at the
+    edge, pointing the way they leave. Returns the ratio array."""
+    import numpy as np
+    r, e = ratio_values(a, sa, b, sb)
+    x = np.asarray(x, float)
     for k, v in (("color", "k"), ("fmt", "o"), ("ms", 2.2), ("lw", 0.8), ("capsize", 0)):
         kw.setdefault(k, v)
     ax.set_ylabel(label)
@@ -149,8 +166,14 @@ def draw_ratio(ax, x, a, sa, b, sb=None, label: str = "data / MC", floor: float 
         ax.set_yscale("log")
         return r
     fin = np.isfinite(r) & np.isfinite(e)
-    m = float(np.clip(1.15 * np.max(np.abs(r[fin] - 1) + e[fin]), floor, cap)) if fin.any() else floor
-    ax.errorbar(x, np.clip(r, 1 - m, 1 + m), e, **kw)
+    m = ratio_half_width([(r[fin], e[fin])], floor, cap) if half_width is None else float(half_width)
+    up, dn = fin & (r > 1 + m), fin & (r < 1 - m)
+    ax.errorbar(x, np.where(up | dn, np.nan, r), e, **kw)
+    tri = dict(ls="none", ms=kw["ms"] * 2.2, mfc="none", mec=kw["color"], mew=0.9)
+    if up.any():
+        ax.plot(x[up], np.full(up.sum(), 1 + 0.97 * m), marker="^", **tri)
+    if dn.any():
+        ax.plot(x[dn], np.full(dn.sum(), 1 - 0.97 * m), marker="v", **tri)
     ax.set_ylim(1 - 1.05 * m, 1 + 1.05 * m)
     return r
 
