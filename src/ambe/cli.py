@@ -37,8 +37,6 @@ COMMANDS: dict[tuple[str, str], str] = {
     ("mc", "discriminate"):     "ambe.mc.cluster_discrimination:cli",
     ("mc", "match"):            "ambe.mc.cluster_matching:cli",
     ("mc", "capture"):          "ambe.mc.capture_truth:cli",
-    ("mc", "trackwindows"):     "ambe.mc.track_windows:cli",
-    ("mc", "displays"):         "ambe.diagnostics.plot_cluster_event_displays:cli",
     ("data", "process"):        "ambe.data.processor:cli",
     # Same Stage 2 as `data process`, with no Stage 1. MC has no waveforms, so every
     # cluster is treated as having passed the good-waveform selection. Separate command
