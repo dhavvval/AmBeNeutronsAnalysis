@@ -1,0 +1,8 @@
+# Input files dropped by ambe.io.resolve_inputs for every config (fnmatch on the full path).
+# One pattern per line; text after '#' is the reason. Registry: campaigns/productions/PRODUCTION_REGISTRY.md
+#
+# 2026-12-09 (user decision): AmBe WCSim productionv3fix job 30495762.0@jobsub05 (port3_z100, seed 302433) ran WCSim
+# binary md5 2f95c3c6 instead of the production binary 25211a5d. Excluded: its WCSim output and every ToolAnalysis
+# product made from it. The mctune samples reuse the same file names under other directories and are NOT matched.
+*/AmBe_Neutron_ExpSpecturm_WCSim/productionv3fix/QE_1.50/port3_z100QE_1.50/wcsim*_33000_33999.root  # job 30495762.0 wrong WCSim binary
+*/AmBe_MC_toolchain/productionv3fix_*/QE_1.50/port3_z100QE_1.50/*_33000_33999.root  # TA product of job 30495762.0
