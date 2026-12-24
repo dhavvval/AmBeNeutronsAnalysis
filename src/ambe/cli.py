@@ -32,7 +32,6 @@ COMMANDS: dict[tuple[str, str], str] = {
     # group, cmd                 where to find it
     ("mc", "process"):          "ambe.mc.processor:cli",
     ("mc", "cc"):               "ambe.mc.cc_selection:cli",
-    ("mc", "optics"):           "ambe.mc.optics:cli",
     ("mc", "features"):         "ambe.mc.cluster_features:cli",
     ("mc", "discriminate"):     "ambe.mc.cluster_discrimination:cli",
     ("mc", "match"):            "ambe.mc.cluster_matching:cli",
@@ -89,7 +88,6 @@ COMMANDS: dict[tuple[str, str], str] = {
     ("tune", "ambechi2"):       "ambe.tuning.ambe_ours:cli_chi2",
     ("tune", "ambeplot"):       "ambe.tuning.ambe_ours:cli_plot",
     ("tune", "ambehits"):       "ambe.tuning.ambe_hits:cli",
-    ("pipeline", "mc"):         "ambe.pipeline:run_mc",
     ("pipeline", "data"):       "ambe.pipeline:run_data",
 }
 
