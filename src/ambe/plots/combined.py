@@ -133,7 +133,7 @@ def run(ctx: RunContext, argv: Optional[Iterable[str]] = None):
     chi2_val = float(np.sum(((fy - fy_expected) ** 2) / (fy_err ** 2)))
     ndof = len(fy) - len(popt)
     chi2_ndof = chi2_val / ndof
-    p_value = 1 - chi2.cdf(chi2_val, ndof)
+    p_value = chi2.sf(chi2_val, ndof)
 
     fig, ax = plt.subplots()
     ax.hist(ct, bins=bins, range=trange, histtype="step", color="blue", label="Data")

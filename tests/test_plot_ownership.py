@@ -58,7 +58,7 @@ def waveform_products(tmp_path):
                           "accepted": [False, False, True, False, False, True]})
     frame.to_csv(path, index=False)
     ctx = SimpleNamespace(inputs={"waveform_features": str(path)},
-                          extra={"stage1": {"ic_min": 700, "ic_max": 1200}})
+                          extra={"stage1": {"ic_min": 700, "ic_max": 1200, "tag": "example"}})
     return path, frame, ctx
 
 
@@ -75,6 +75,15 @@ def test_waveform_overlay_rejects_mismatched_saved_gate(waveform_products):
     frame.to_csv(path, index=False)
     with pytest.raises(ValueError, match="saved gate differs"):
         waveform_cuts.load_features(ctx, 123)
+
+
+def test_waveform_overlay_reference_tag_is_not_regated(waveform_products):
+    path, frame, ctx = waveform_products
+    frame.loc[1, "accepted"] = True
+    frame.to_csv(path, index=False)
+    ctx.extra["stage1"]["tag"] = "other"
+    data = waveform_cuts.load_features(ctx, 123)
+    assert not data.attrs["own_tag"]
 
 
 def test_waveform_overlay_rejects_empty_products(waveform_products):
