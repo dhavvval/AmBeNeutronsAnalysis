@@ -1,0 +1,42 @@
+run_name: mctune_s6_tune1217_fy26b1_pe800_mask17
+campaign: "MC tuning"
+description: >
+  MASK17 = FY26 MASK (user 12/21): the 15 OFF PMTs of the dead-PMT document + 351 and 370 (no hits in FY26 data,
+  mc-tuning/diag/dead_pmt_occupancy_by_run.csv); 366 (Steven's mask) is NOT masked: active in FY26 (0.90 hits per thru muon vs
+  0.99 for ETEL neighbours, all 58 runs). As mctune_s6_tune1217_fy26b1_pe800 otherwise; fresh extraction (mask applied there).
+  PE800 VARIANT (user 12/21): as mctune_s6_tune1217_fy26b1 plus Michel cluster charge < 800 p.e. on both sides (cuts.michel_pe_max;
+  the data already pass it by selection, so only the MC changes). chi2 reruns from the mctune_s6_tune1217_fy26b1 extraction (--cache-dir).
+  FIRST MC/Data measurement (user 12/18): FY26 data (S3 of mctune_beam_fy26b1) vs the tune1217 MC = Steven's best-fit
+  model without its AmBe-fitted parts: Michel at QEratio 1.425, thru at QEratio 1.35, all PMT types equal, angular CE on,
+  untilted, tank noise = 6256 dummy-trigger overlay, MRD/FMV noise from WCSim, 15 dead PMTs. Single-point Data/MC
+  comparison (chi2 per PMT group + distributions); the QE scan (mctune_s6_fy26b1, points 1.20/1.40/1.60) only if needed.
+  Same cuts and binning as mctune_s6_fy26b1 (Michel parent muon window 1000-4000 PE on both sides, user 12/18).
+output_root: ambe_output
+inputs:
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/FullTankPMTGeometry.csv
+  michel_data: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/mctune_beam_fy26b1/root/Michels.root
+  thru_data: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/mctune_beam_fy26b1/root/throughgoing_muons.root
+  michel_mc_dirs:
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/tune1217/qe1p425_ce1_michel_fy26_dtho6256_dead15/michel
+  thru_mc_dirs:
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/tune1217/qe1p35_ce1_thru_fy26_dtho6256_dead15/thru
+cuts:
+  dead_mask: [333, 337, 342, 343, 345, 346, 349, 351, 352, 358, 359, 370, 408, 416, 431, 444, 445]
+  michel_mc:
+    muon_pe_extract: [900, 4000]
+    michel_dt_ns: [200, 5000]
+    muon_t_max_ns: 1120
+  thru_mc:
+    t_max_ns: 1120
+  michel_ccb_max: 0.18
+  michel_pe_max: 800
+  michel_muon_pe: [1000, 4000]
+fit_params:
+  trials: 1000
+  seed: 12345
+  rng: per_row
+  mask: masked
+  binning:
+    thru.hamamatsu: [200, 2750, 50]
+    thru.watchboy: [180, 1980, 30]
+    thru.lux_etel: [60, 1980, 30]

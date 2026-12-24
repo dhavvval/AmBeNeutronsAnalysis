@@ -1,0 +1,15 @@
+run_name: mctune_beam_oracle_v1
+campaign: "MC tuning"
+description: >
+  Oracle for the beam Michel / through-going selection port (`ambe tune extract --parts beam`), end to end:
+  extract_data.C + create_datasets.ipynb on Steven's BeamCluster trees of the 132 v1 runs; stage A vs mc-tuning/beamdata/v1/data (--oracle-extracted),
+  compared with our 12/04 notebook rebuild mc-tuning/beamdata/datasets_v1 (--oracle). Runs missing from the POT csv
+  are skipped, as in the notebook.
+output_root: ambe_output
+inputs:
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/FullTankPMTGeometry.csv
+  beamcluster_dir: /pnfs/annie/persistent/processed/processingData_EBV2/BeamClusterTrees
+  run_list: /exp/annie/data/users/dajana/mc-tuning/beamdata/steven_v1_runs.list
+  pot_csv: /pnfs/annie/persistent/users/doran/datasets/POT_EBV2_finalized.csv
+cuts:
+  beam: {}

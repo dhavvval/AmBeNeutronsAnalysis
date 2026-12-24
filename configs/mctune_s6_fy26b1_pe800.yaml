@@ -1,0 +1,45 @@
+run_name: mctune_s6_fy26b1_pe800
+campaign: "MC tuning"
+description: >
+  PE800 VARIANT (user 12/21): as mctune_s6_fy26b1 plus Michel cluster charge < 800 p.e. on both sides (cuts.michel_pe_max;
+  the data already pass it by selection, so only the MC changes). chi2 reruns from the mctune_s6_fy26b1 extraction (--cache-dir).
+  S6 Michel + through-going chi2 on FY26 data. Data = S3 output of mctune_beam_fy26b1 (60 complete fy26b1 runs; 6084 added
+  when it lands; Michel parents only from runs <= 6052, the charge-triggered extended readout stops from 6065).
+  MC = S5 TA products (tank overlay = 6256 dummy triggers, tarball 23e5ed57, 15 dead PMTs), all PMT types equal:
+  samples 0/1/2 = QEratio 1.20/1.40/1.60; tune1217 (Michel 1.425, thru 1.35) appended when its TA lands.
+  Steven's selections, our clustering (CF 20 ns) on both sides; MC muon time cuts moved by the 970 ns TimeShift (150 -> 1120 ns).
+  Michel parent muon window 1000-4000 PE on data and MC (user 12/18, option b); Steven's MC 900-3600 as a side variant
+  (--michel-muon-pe 900,3600, same extraction). Decision rules: WORKLOG_mc_tuning 2026-12-18 "S6 decision rules".
+output_root: ambe_output
+inputs:
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/FullTankPMTGeometry.csv
+  michel_data: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/mctune_beam_fy26b1/root/Michels.root
+  thru_data: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/mctune_beam_fy26b1/root/throughgoing_muons.root
+  michel_mc_dirs:
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p20_ce1_michel_fy26_dtho6256_dead15/michel
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p40_ce1_michel_fy26_dtho6256_dead15/michel
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p60_ce1_michel_fy26_dtho6256_dead15/michel
+  thru_mc_dirs:
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p20_ce1_thru_fy26_dtho6256_dead15/thru
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p40_ce1_thru_fy26_dtho6256_dead15/thru
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p60_ce1_thru_fy26_dtho6256_dead15/thru
+cuts:
+  dead_mask: [333, 337, 342, 343, 345, 346, 349, 352, 358, 359, 366, 408, 416, 431, 444, 445]
+  michel_mc:
+    muon_pe_extract: [900, 4000]
+    michel_dt_ns: [200, 5000]
+    muon_t_max_ns: 1120
+  thru_mc:
+    t_max_ns: 1120
+  michel_ccb_max: 0.18
+  michel_pe_max: 800
+  michel_muon_pe: [1000, 4000]
+fit_params:
+  trials: 1000
+  seed: 12345
+  rng: per_row
+  mask: masked
+  binning:
+    thru.hamamatsu: [200, 2750, 50]
+    thru.watchboy: [180, 1980, 30]
+    thru.lux_etel: [60, 1980, 30]
