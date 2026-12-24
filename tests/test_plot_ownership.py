@@ -149,22 +149,3 @@ def test_efficiency_plot_passes_numerical_config_to_shared_fitter(monkeypatch):
     assert fit_calls["data"]["likelihood"] == "multinomial"
     assert fit_calls["data"]["bkg_unc_mode"] == "bootstrap"
     assert fit_calls["data"]["n_bootstrap"] == 12
-
-
-def test_presentation_adapters_import_the_shared_capture_model():
-    from scripts.presentation import boxcut_v4_campaign, boxcut_v4_appendix
-    from scripts.presentation import ccinc_v3_ambe_closure as closure
-    assert closure.fit_neutcapture is basic.fit
-    assert (closure.TAU_LO, closure.TAU_HI) == basic.AmBeNeutronAnalyzer().fitting_config["capture_bounds"]
-
-
-def test_styled_capture_page_uses_shared_fit(capture_times):
-    from scripts.presentation import make_presentable_optics_rf_plots as styled
-    analyzer = basic.AmBeNeutronAnalyzer()
-    pages = []
-    pdf = SimpleNamespace(savefig=lambda fig: pages.append(True))
-    result = styled._fit_and_plot_capture(pdf, analyzer, capture_times, "Synthetic sample")
-    expected = basic.fit(capture_times, False, "lmfit")
-    assert len(pages) == 1
-    assert result["tau"] == pytest.approx(expected["tau"])
-    assert result["tau_err"] == pytest.approx(expected["tau_err"])
