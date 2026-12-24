@@ -42,14 +42,11 @@ COMMANDS: dict[tuple[str, str], str] = {
     # cluster is treated as having passed the good-waveform selection. Separate command
     # rather than a flag so neither config kind can be run through the wrong path.
     ("data", "processmc"):      "ambe.data.processor:cli_mc",
-    ("data", "eff"):            "ambe.data.processor:cli",
-    ("data", "icscan"):         "ambe.plots.icscan:cli",
     ("data", "runtable"):       "ambe.diagnostics.runtable:cli",
     ("data", "randoms"):        "ambe.data.randoms:cli",
     ("leak", "features"):       "ambe.leak.features:cli",
     ("leak", "pmtcharge"):      "ambe.leak.pmtcharge:cli",
     ("plots", "icscan"):        "ambe.plots.icscan:cli",
-    ("diagnostics", "runtable"): "ambe.diagnostics.runtable:cli",
     ("mc", "mva"):             "ambe.mc.mva_analysis:cli",
     ("plots", "basic"):         "ambe.plots.basic:cli",
     ("plots", "combined"):      "ambe.plots.combined:cli",
