@@ -1,0 +1,19 @@
+run_name: mctune_beamnoise_fy26_v1
+campaign: "MC tuning"
+description: >
+  FY26 tank-noise overlay for the Michel / through-going tuning MC (user decision 2026-12-17: tank = FY26 hit overlay,
+  MRD/FMV noise from WCSim). Forced extended (Extended == 2, ~70 us) beam windows of the fy26b1 BeamCluster ntuples
+  (61 runs 5933-6094, EB_BC_TA_pr/full integration/production-fy26beam 92deca2) that pass Doran's data event cuts
+  (extract_data.C) and have no tank cluster in the whole window. OverlayFile of DummyTriggerHitsOverlay
+  (grid_wcsim AmBe_MC_toolchain chains michel_fy26 / thru_fy26).
+output_root: ambe_output
+inputs:
+  run_list: /exp/annie/data/users/dajana/mc-tuning/fy26beam/fy26b1_runs.list
+  beamcluster_dir: /pnfs/annie/scratch/users/dajana/FY26_beam_BC/fy26b1
+  beamcluster_layout: parts
+  image: /cvmfs/singularity.opensciencegrid.org/anniesoft/toolanalysis:latest
+  ta_repo: /exp/annie/app/users/dajana/EB_BC_TA_work/fy26beam/EB_BC_TA_pr_full
+cuts:
+  extended: 2
+  max_clusters: 0
+  prescale: 1

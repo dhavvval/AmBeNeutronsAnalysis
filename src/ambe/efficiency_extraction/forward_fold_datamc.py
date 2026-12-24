@@ -1154,14 +1154,15 @@ def _s_mult(O: Out, ctx: RunContext, rd, tagline: str):
 
 
 def _cl_panel(am, ar, z, title, xlab):
-    from ..plotting import draw_ratio
+    from ..plotting import draw_ratio, draw_ref_lines
     e, x = _edges(z), _centres(z)
     _hstep(am, e, z.mc_pt, None, PRED_C, "MC total = capture + non-capture")
     _hstep(am, e, z.mc_pt - z.mc_non_pt, None, PRED_C, f"MC capture clusters (× s = {z.s.iloc[0]:.3f})", ls="--", lw=1.1)
     _hstep(am, e, z.mc_non_pt, None, VAR_C, "MC non-capture clusters (6256 overlay)", ls=":", lw=1.5)
     _pts(am, x, z.data_pt, z.data_pt_err, "data (false starts subtracted)")
     am.set_ylim(bottom=0)
-    draw_ratio(ar, x, z.data_pt, z.data_pt_err, z.mc_pt, z.mc_pt_err, label="data / MC", color=DATA_C)
+    draw_ratio(ar, x, z.mc_pt, z.mc_pt_err, z.data_pt, z.data_pt_err, label="MC / Data", color=DATA_C)
+    draw_ref_lines(ar)
     ar.set_xlabel(xlab)
     am.set_title(title, fontsize=9)
 
@@ -1174,7 +1175,7 @@ def _s_clusters(O: Out, rd, tagline: str):
         if var == "time":
             z0 = z0[(z0.lo >= 2) & (z0.hi <= 67)]
         note = (f"{tagline}; data per AmBe trigger (false starts subtracted); MC per simulated event, capture clusters "
-                "× the port's fitted s, no extra source clusters; not a fit; lower panel = data / MC")
+                "× the port's fitted s, no extra source clusters; not a fit; lower panel = MC / Data")
         fig, M, R = main_resid_axes(1, 5, figsize=(18, 4.8))
         for j, p in enumerate(PORTS):
             z = z0[(z0.level == "port") & (z0.port == p)]
@@ -1182,7 +1183,7 @@ def _s_clusters(O: Out, rd, tagline: str):
                       XLAB[var])
         M[0, 0].set_ylabel("clusters per AmBe trigger per bin")
         M[0, 0].legend(frameon=False, fontsize=7)
-        O.save(fig, f"clS_{var}_port", f"Data vs MC per port: {XLAB[var]}", note)
+        O.save(fig, f"clS_{var}_port_mcoverdata", f"Data vs MC per port: {XLAB[var]}", note)
         for p in PORTS:
             zp = z0[(z0.level == "position") & (z0.port == p)]
             ys = sorted(zp.y.unique())
@@ -1192,7 +1193,7 @@ def _s_clusters(O: Out, rd, tagline: str):
                 _cl_panel(M[0, j], R[0, j], z, f"y = {y:+.0f} ({z.runs.iloc[0]})", XLAB[var])
             M[0, 0].set_ylabel("clusters per AmBe trigger per bin")
             M[0, 0].legend(frameon=False, fontsize=6)
-            O.save(fig, f"clS_{var}_pos_port{p}", f"Port {p}: data vs MC at each source position, {XLAB[var]}", note)
+            O.save(fig, f"clS_{var}_pos_port{p}_mcoverdata", f"Port {p}: data vs MC at each source position, {XLAB[var]}", note)
 
 
 def _s_capture(O: Out, rd, tagline: str):
@@ -1338,9 +1339,9 @@ def _s_focus(O: Out, ctx: RunContext, rd, tagline: str):
                   XLAB[var])
     M[0, 0].set_ylabel("clusters per AmBe trigger per bin")
     M[0, 0].legend(frameon=False, fontsize=7)
-    O.save(fig, "focus_cl", f"{where}: clusters in data and MC (time, charge, hits)",
+    O.save(fig, "focus_cl_mcoverdata", f"{where}: clusters in data and MC (time, charge, hits)",
            f"{tagline}; data per AmBe trigger (false starts subtracted); MC capture clusters × the port's s, no extra "
-           "source clusters; not a fit; lower panel = data / MC")
+           "source clusters; not a fit; lower panel = MC / Data")
     fig, M, R = main_resid_axes(1, 2, figsize=(12, 5.0))
     for j, var in enumerate(("time", "pe")):
         z = z0[z0["var"] == var]

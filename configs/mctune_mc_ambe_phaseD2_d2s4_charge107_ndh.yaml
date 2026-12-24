@@ -1,0 +1,51 @@
+run_name: mctune_mc_ambe_phaseD2_d2s4_charge107_ndh
+display_label: "AmBe MC Phase D.2 test point d2s4_charge107 (QEratio 1.74, per-PMT-type QE file pmt_qe_d2_charge.txt, angular CE on, no tilt), NDH TA, 6256 overlay, 15 dead PMTs"
+campaign: "MC tuning"
+description: >
+  Phase D.2 test sample d2s4_charge107: WCSim tuning build tuning/angularCE-typeQE 56c0512 (WCBarrelCellStartPhi fix + watchdog),
+  QEratio 1.74, PMTwiseQE 1 with qefiles/pmt_qe_d2_charge.txt (per-type factors from the Phase D charge optima), PMTAngularCE 1,
+  PMTtilt 0, Doran AmBe spectrum, 25 positions x 2 files x 1000 events (seed 300000+(index+1)*100+job).
+  TA = the Stage 2 NDH chain unchanged (tarball AmBeToolAnalysis_wf_dtho_ndh_grid.tar.gz md5 b42a2ca6, main.py --production phaseD2
+  --tuning-point d2s4_charge107 --chain wf_dtho_ndh --overlay-run 6256 --pmt-mask doc15 --files-per-job 2). Everything below equals
+  mctune_mc_ambe_stage2_qe1p40_ce1_ndh.yaml except the input folder.
+output_root: ambe_output
+inputs:
+  root_files:
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/phaseD2/d2s4_charge107_wf_dataclock_dtho6256_ndh_dead15/*/ANNIEEvent_MC_AmBe_*.root
+cuts:
+  min_pulses_per_event: 0
+  time_min_ns: 2000
+  time_max_ns: 67000
+
+truth:
+  hit_source: mchit
+  dp_offset_ns: 0.0
+
+mc_clock:
+  sample_time_shift_ns: 1074
+
+residual:
+  cc_only: false
+  prompt_window_ns: 2000
+
+features:
+  min_samples: 5
+  xi: 0.01
+  t_unit_ns: 25.0
+  hit_prefilter_ns: 0.0
+  truth_window_ns: 75.0
+
+capture_truth:
+  window_ns: [2000, 67000]
+
+clusterindex:
+  window_ns: [2000, 67000]
+  label_map: /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/phaseD2/d2s4_charge107_wf_dataclock_dtho6256_ndh_dead15/label_map.txt
+
+geometry:
+  pmt_geometry:   /exp/annie/app/users/dajana/EB_BC_TA/configfiles/LoadGeometry/FullTankPMTGeometry.csv
+  timing_offsets: /exp/annie/app/users/dajana/EB_BC_TA/configfiles/LoadGeometry/TankPMTTimingOffsets.csv
+  frame: tank
+  apply_timing_offsets: false
+
+fit_params: {}

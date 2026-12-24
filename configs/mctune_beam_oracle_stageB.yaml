@@ -1,0 +1,14 @@
+run_name: mctune_beam_oracle_stageB
+campaign: "MC tuning"
+description: >
+  Oracle for the beam Michel / through-going selection port (`ambe tune extract --parts beam`), stage B only:
+  create_datasets.ipynb cuts on the 132 extract_data.C outputs of Steven's v1 runs (mc-tuning/beamdata/v1/data),
+  compared with our 12/04 notebook rebuild mc-tuning/beamdata/datasets_v1 (--oracle). Runs missing from the POT csv
+  are skipped, as in the notebook.
+output_root: ambe_output
+inputs:
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/FullTankPMTGeometry.csv
+  extracted_dir: /exp/annie/data/users/dajana/mc-tuning/beamdata/v1/data
+  pot_csv: /pnfs/annie/persistent/users/doran/datasets/POT_EBV2_finalized.csv
+cuts:
+  beam: {}

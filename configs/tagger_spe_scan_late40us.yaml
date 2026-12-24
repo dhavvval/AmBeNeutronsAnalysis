@@ -1,0 +1,39 @@
+run_name: tagger_spe_scan_late40us
+description: "LATE-WINDOW CHECK (pulses at >= 40 us only): BGO tagger PMT single-PE charge (gain), dark-pulse rate and pulse rate vs record time, run by run over the AmBe waveform datasets (ambe plots taggerdatamc --spescan)"
+campaign: "AmBe 2.0v4"
+
+inputs: {}
+
+tagger:
+  data_label: "Data: AmBe 2.0v4 waveform records"
+  spe_scan:
+    files_per_run: 3
+    workers: 3
+    # Same finder, thresholds and binning as the run-6046 study (section 10 of the tagger overview).
+    thr_fit: [5.0, 6.0, 7.0]
+    thr_sigma: 6.0
+    thr_template: 7.0
+    # Late-window check: the pulse rate after the BGO pulse keeps falling to the end of the record (12.5 kHz at 5-10 us,
+    # 0.97 kHz at 60-70 us), so the >= 5 us window is mostly delayed light/afterpulses. Here only >= 40 us.
+    dark_start_sample: 20000
+    # Pulse cuts at a FIXED ADC level, thr_fit x fixed_sigma_adc = 7.4 / 8.9 / 10.4 ADC (= the 5/6/7 x 1.483 cut that the
+    # run-6046 study effectively used). Per-record MAD is quantised (1.483 or ~2.0 ADC) and moved the cut by ~35% between
+    # files/runs (first pass 12/09, kept in firstpass_mad_20261209/); a clipped std (~1.9 ADC in March) pushes 6 sigma to
+    # ~11.5 ADC (SPE acceptance 0.42). Noise is handled by the inverted-trace subtraction and the per-run injection.
+    sigma_method: fixed
+    fixed_sigma_adc: 1.4826
+    n_inject: 20000
+    # Runs with fewer template pulses use the run-6046 SPE template (pulse shape only; the charge scale comes from the fit).
+    min_template_pulses: 200
+    fallback_template_csv: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/tagger_ic_datamc_port5_y0/csv/tagger_spe_template.csv
+    # 2026-12-09 user: 2.0v4 only. Other campaigns = add a dataset entry here if needed (name, raw_dir, runs).
+    # 2.0v3: the PMT recording channels were swapped, the BGO waveforms are in BRF_*: add `record_prefix: BRF_` to its entry
+    # (default RWM_; data/processor.py uses BRF for campaign 2 too).
+    # Left out of the trend figures (still in the CSVs and the per-run spectra): runs where the tagger PMT is in neither
+    # RWM nor BRF, and the no-source run whose triggers are bigger pulses (more delayed light per record).
+    trend_exclude_runs: {6254: "tagger not recorded", 6256: "tagger not recorded", 6264: "no source"}
+    late_start_sample: 20000
+    datasets:
+      - name: AmBe2.0v4
+        raw_dir: /pnfs/annie/persistent/users/dajana/AmBe/AmBe2.0v4
+        runs: [6046, 6056, 6060, 6061, 6062, 6165, 6166, 6186, 6187, 6188, 6189, 6230, 6231, 6232, 6234, 6235, 6237, 6239, 6241, 6242, 6243, 6244, 6246, 6247, 6249, 6250, 6251, 6252, 6254, 6256, 6264, 6265, 6266, 6270]

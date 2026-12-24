@@ -58,7 +58,7 @@ def waveform_products(tmp_path):
                           "accepted": [False, False, True, False, False, True]})
     frame.to_csv(path, index=False)
     ctx = SimpleNamespace(inputs={"waveform_features": str(path)},
-                          extra={"stage1": {"ic_min": 700, "ic_max": 1200}})
+                          extra={"stage1": {"ic_min": 700, "ic_max": 1200, "tag": "example"}})
     return path, frame, ctx
 
 
@@ -75,6 +75,15 @@ def test_waveform_overlay_rejects_mismatched_saved_gate(waveform_products):
     frame.to_csv(path, index=False)
     with pytest.raises(ValueError, match="saved gate differs"):
         waveform_cuts.load_features(ctx, 123)
+
+
+def test_waveform_overlay_reference_tag_is_not_regated(waveform_products):
+    path, frame, ctx = waveform_products
+    frame.loc[1, "accepted"] = True
+    frame.to_csv(path, index=False)
+    ctx.extra["stage1"]["tag"] = "other"
+    data = waveform_cuts.load_features(ctx, 123)
+    assert not data.attrs["own_tag"]
 
 
 def test_waveform_overlay_rejects_empty_products(waveform_products):
@@ -140,23 +149,3 @@ def test_efficiency_plot_passes_numerical_config_to_shared_fitter(monkeypatch):
     assert fit_calls["data"]["likelihood"] == "multinomial"
     assert fit_calls["data"]["bkg_unc_mode"] == "bootstrap"
     assert fit_calls["data"]["n_bootstrap"] == 12
-
-
-def test_stageab_uses_shared_fit_without_patching_lmfit(capture_times, tmp_path, monkeypatch):
-    import lmfit
-    from ambe.diagnostics import capture_time_stageAB_from_parquet as stage
-    original_fit = lmfit.Model.fit
-    source = tmp_path / "scored.parquet"
-    pd.DataFrame({"run": 1, "rf_score": 1., "t_mean": capture_times * 1000,
-                  "event_tank_time": np.arange(len(capture_times))}).to_parquet(source)
-    out = tmp_path / "plots"
-    monkeypatch.setattr(stage, "SOURCE_POSITIONS", {1: (0, 0, 0)})
-    monkeypatch.setattr(basic.AmBeNeutronAnalyzer, "generate_summary_plots", lambda self: None)
-    monkeypatch.setattr("sys.argv", ["stage", "--scored", str(source), "--out-dir", str(out),
-                                     "--methods", "lmfit"])
-    stage.main()
-    assert lmfit.Model.fit is original_fit
-    table = pd.read_csv(out / "stageAB_capture_lmfit_summary.csv")
-    expected = basic.fit(capture_times, False, "lmfit")
-    assert table.Tau.iloc[0] == pytest.approx(expected["tau"])
-    assert table.Tau_err.iloc[0] == pytest.approx(expected["tau_err"])

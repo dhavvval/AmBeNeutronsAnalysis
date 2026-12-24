@@ -1,0 +1,51 @@
+run_name: mctune_mc_ambe_knobs1216_qe1p425_ce1_ndh
+display_label: "AmBe MC at Steven's Michel-only best fit (QEratio 1.425, all PMT types equal, angular CE on, no tilt), NDH TA, 6256 overlay, 15 dead PMTs"
+campaign: "MC tuning"
+description: >
+  AmBe VALIDATION sample (user 12/16: AmBe is not a tuning input). Point qe1p425_ce1: Steven Doran's Michel-only best fit, r_CE^norm 0.95 x 1.50 (thesis App. D Fig. D.5),
+  all PMT types equal (his AmBe-derived HM/WM x1.25 dropped). WCSim tuning build tuning/angularCE-typeQE 56c0512 (binary cc2f22f8),
+  QEratio 1.425, PMTwiseQE 0, PMTAngularCE 1, PMTtilt 0, Doran AmBe spectrum, 25 positions x 5 files x 1000 events (production knobs1216).
+  TA = the Stage 2 NDH chain unchanged (tarball AmBeToolAnalysis_wf_dtho_ndh_grid.tar.gz md5 b42a2ca6, main.py --production knobs1216
+  --tuning-point qe1p425_ce1 --chain wf_dtho_ndh --overlay-run 6256 --pmt-mask doc15 --files-per-job 5). Everything below equals
+  mctune_mc_ambe_stage2_qe1p40_ce1_ndh.yaml except the input folder.
+output_root: ambe_output
+inputs:
+  root_files:
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/knobs1216/qe1p425_ce1_wf_dataclock_dtho6256_ndh_dead15/*/ANNIEEvent_MC_AmBe_*.root
+cuts:
+  min_pulses_per_event: 0
+  time_min_ns: 2000
+  time_max_ns: 67000
+
+truth:
+  hit_source: mchit
+  dp_offset_ns: 0.0
+
+mc_clock:
+  sample_time_shift_ns: 1074
+
+residual:
+  cc_only: false
+  prompt_window_ns: 2000
+
+features:
+  min_samples: 5
+  xi: 0.01
+  t_unit_ns: 25.0
+  hit_prefilter_ns: 0.0
+  truth_window_ns: 75.0
+
+capture_truth:
+  window_ns: [2000, 67000]
+
+clusterindex:
+  window_ns: [2000, 67000]
+  label_map: /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/knobs1216/qe1p425_ce1_wf_dataclock_dtho6256_ndh_dead15/label_map.txt
+
+geometry:
+  pmt_geometry:   /exp/annie/app/users/dajana/EB_BC_TA/configfiles/LoadGeometry/FullTankPMTGeometry.csv
+  timing_offsets: /exp/annie/app/users/dajana/EB_BC_TA/configfiles/LoadGeometry/TankPMTTimingOffsets.csv
+  frame: tank
+  apply_timing_offsets: false
+
+fit_params: {}

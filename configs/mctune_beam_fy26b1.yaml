@@ -1,0 +1,14 @@
+run_name: mctune_beam_fy26b1
+campaign: "MC tuning"
+description: >
+  S3: FY26 beam Michel / through-going selection (`ambe tune extract --parts beam`, Steven's extract_data.C + create_datasets
+  cuts, oracle-identical on his v1 runs) on the fy26b1 BeamCluster ntuples (EB_BC_TA_pr/full integration/production-fy26beam
+  92deca2, BRFFitVersion 1, ClusterFinder 20 ns, LAPPD off), persistent copy. Only runs with every job's ntuple present
+  (list written by mc-tuning/run_s3_fy26b1.sh). No FY26 POT csv yet (S2b): POT columns = recorded TOR875/TOR860 sums.
+output_root: ambe_output
+inputs:
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/FullTankPMTGeometry.csv
+  beamcluster_dir: /pnfs/annie/persistent/users/dajana/FY26_beam/BeamClusterTrees/fy26b1
+  run_list: /exp/annie/data/users/dajana/mc-tuning/beamdata/fy26b1_complete_runs.list
+cuts:
+  beam: {}

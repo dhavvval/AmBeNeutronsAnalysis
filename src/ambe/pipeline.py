@@ -2,8 +2,8 @@
 One-shot pipeline orchestrators. Called by `ambe pipeline <name> --config ...`.
 
 Each orchestrator runs the full DAG for one workflow:
-  - pipeline mc    : MC ROOT -> parquet -> OPTICS training + ClusterFinder baseline
   - pipeline data  : data ROOT -> candidates -> plots
+(`pipeline mc`, the processor + OPTICS-trainer driver, is on the archive branch.)
 """
 
 from __future__ import annotations
@@ -11,15 +11,6 @@ from __future__ import annotations
 from typing import Iterable, Optional
 
 from .context import RunContext
-
-
-def run_mc(ctx: RunContext, argv: Optional[Iterable[str]] = None):
-    """Full MC pipeline: processor -> optics."""
-    from .mc import processor as mc_processor
-    from .mc import optics as mc_optics
-
-    mc_processor.run(ctx)
-    mc_optics.run(ctx)
 
 
 def run_data(ctx: RunContext, argv: Optional[Iterable[str]] = None):

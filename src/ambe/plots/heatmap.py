@@ -183,6 +183,8 @@ def _load_and_prepare(ctx: RunContext) -> pd.DataFrame:
     if fix.any():
         df.loc[fix, "y_pos"] = -100
 
+    df["measured"] = df["ambe_triggers"] > 0
+
     # Add missing rows so every (x,y,z) in PORT_INFO has a row
     for pos in PORT_INFO.keys():
         missing = not ((df["x_pos"] == pos[0]) &
@@ -192,11 +194,16 @@ def _load_and_prepare(ctx: RunContext) -> pd.DataFrame:
             df = pd.concat([df, pd.DataFrame([{
                 "x_pos": pos[0], "y_pos": pos[1], "z_pos": pos[2],
                 "neutron_candidates": 0, "ambe_triggers": 1, "total_events": 1,
-                "unique_neutron_triggers": 0,
+                "unique_neutron_triggers": 0, "measured": False,
             }])], ignore_index=True)
 
     df["SourcePosition"] = list(zip(df["x_pos"], df["y_pos"], df["z_pos"]))
     df["port"] = df["SourcePosition"].map(lambda p: PORT_INFO.get(p, "Unknown"))
+    unknown = df["port"] == "Unknown"
+    if unknown.any():
+        print("[plots.heatmap] not a port position, left out of the maps: "
+              + ", ".join(f"({x:g}, {y:g}, {z:g})" for x, y, z in df.loc[unknown, "SourcePosition"]))
+        df = df[~unknown].copy()
 
     df["efficiency"] = df["unique_neutron_triggers"] / df["ambe_triggers"]
     df["err_A"] = np.sqrt(df["unique_neutron_triggers"]) / df["ambe_triggers"]
@@ -284,15 +291,16 @@ def run(ctx: RunContext, argv: Optional[Iterable[str]] = None):
     pivot_err = df.pivot(index="y_pos", columns="port", values="err_B").reindex(columns=PORT_ORDER)
     pivot_n = df.pivot(index="y_pos", columns="port", values="unique_neutron_triggers").reindex(columns=PORT_ORDER)
     pivot_counts = pivot_n.round(2).dropna(how="all")
+    measured = (df.pivot(index="y_pos", columns="port", values="measured").reindex(columns=PORT_ORDER)
+                .reindex(index=pivot_counts.index).fillna(False).astype(bool))
 
     # Drop y rows that carry no data in ANY port. dropna() above is not enough:
     # _load_and_prepare() back-fills a row for every PORT_INFO position missing from
     # the data with unique_neutron_triggers=0, so an unvisited y (e.g. the y=55.3
     # Port 5 entry, which no run in any campaign has occupied) arrives as 0 rather
     # than NaN, survives dropna, and draws as a fully masked band of "empty" cells.
-    # Test on n == 0 as well as NaN so any unvisited row disappears on its own.
-    empty_row = pivot_counts.isna() | (pivot_counts == 0)
-    keep = pivot_counts.index[~empty_row.all(axis=1)]
+    # A row stays only if one of its cells was measured (ambe_triggers > 0).
+    keep = pivot_counts.index[measured.any(axis=1)]
     dropped = [y for y in pivot_counts.index if y not in set(keep)]
     if dropped:
         print(f"[plots.heatmap] dropping y row(s) with no data in any port: "
@@ -301,7 +309,8 @@ def run(ctx: RunContext, argv: Optional[Iterable[str]] = None):
     pivot_eff = pivot_eff.loc[keep]
     pivot_err = pivot_err.loc[keep]
     pivot_n = pivot_n.loc[keep]
-    mask = (pivot_n == 0)
+    measured = measured.loc[keep]
+    mask = ~measured
 
     # Name the selection literally in the title, so a slide can be read without the
     # talk. A config may state it outright (selection_label) -- which is how the MVA
@@ -368,12 +377,12 @@ def run(ctx: RunContext, argv: Optional[Iterable[str]] = None):
         return
 
     # 2. Efficiency heatmap
-    def make_label(eff, err, n):
-        if pd.isna(eff) or n == 0:
+    def make_label(eff, err, seen):
+        if pd.isna(eff) or not seen:
             return "empty"
         return heat_label(eff, err)
     vlabel = np.vectorize(make_label)
-    labels_se = vlabel(pivot_eff.values, pivot_err.values, pivot_n.values)
+    labels_se = vlabel(pivot_eff.values, pivot_err.values, measured.values)
 
     # Same geometry as the other two now. The old per_col=2.25 widened this map alone
     # because its cell text carries a value AND its error; with the shared, smaller
@@ -411,7 +420,7 @@ def run(ctx: RunContext, argv: Optional[Iterable[str]] = None):
         print(f"[plots.heatmap] reference '{ref_name}' unknown; "
               f"available: {list(REFERENCE_DATA)}; skipping residuals")
         return
-    visited = pivot_n.reindex(index=ref_df.index, columns=PORT_ORDER) > 0
+    visited = measured.reindex(index=ref_df.index, columns=PORT_ORDER).fillna(False).astype(bool)
     residuals = (pivot_eff.reindex(index=ref_df.index, columns=PORT_ORDER)
                  - ref_df.reindex(columns=PORT_ORDER)).where(visited)
 

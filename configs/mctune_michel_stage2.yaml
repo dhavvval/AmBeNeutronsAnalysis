@@ -1,0 +1,35 @@
+run_name: mctune_michel_stage2
+campaign: "MC tuning"
+description: >
+  Michel Data/MC chi2 for the Stage 2 QE points. Data = Doran's Michels_v1.root (EBV2 40 ns clustering, his selection).
+  MC = our dirt-muon Michel TA, reference chain michel_dtho_ebv2 (EBV2 40 ns, same clustering as the data), evsel rerun,
+  15 dead PMTs; samples 0/1/2 = qe1p20/qe1p40/qe1p60 (pick one with `ambe tune chi2 --michel-samples`);
+  samples 3/4/5 = the same points through our main chain michel_dtho (CF 20 ns + merge).
+  2026-12-08 (user): Michels_v1 is an older campaign, not FY26 -> not a tuning reference; the study is MC-only
+  (`ambe tune chi2 --michel-only --michel-pseudo-data S`).
+  Steven's MC selection; muon cluster time cut moved by the 970 ns beam-clock TimeShift (150 -> 1120 ns).
+  Mask = our 15 dead PMTs + Doran's 366, on both sides. AmBe rows of the chi2 table are not part of this study.
+output_root: ambe_output
+inputs:
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/FullTankPMTGeometry.csv
+  michel_data: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/Michels_v1.root
+  michel_mc_dirs:
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p20_ce1_michel_wf_beamclock_ext2_ebv2_evsel_dead15/michel
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p40_ce1_michel_wf_beamclock_ext2_ebv2_evsel_dead15/michel
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p60_ce1_michel_wf_beamclock_ext2_ebv2_evsel_dead15/michel
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p20_ce1_michel_wf_beamclock_ext2_evsel_dead15/michel
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p40_ce1_michel_wf_beamclock_ext2_evsel_dead15/michel
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p60_ce1_michel_wf_beamclock_ext2_evsel_dead15/michel
+cuts:
+  dead_mask: [333, 337, 342, 343, 345, 346, 349, 352, 358, 359, 366, 408, 416, 431, 444, 445]
+  michel_mc:
+    muon_pe_extract: [900, 4000]
+    michel_dt_ns: [200, 5000]
+    muon_t_max_ns: 1120
+  michel_ccb_max: 0.18
+  michel_muon_pe: [900, 3600]
+fit_params:
+  trials: 1000
+  seed: 12345
+  rng: per_row
+  mask: masked

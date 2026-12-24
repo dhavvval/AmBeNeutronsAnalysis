@@ -1,0 +1,31 @@
+run_name: mctune_ambe_phaseD
+display_label: "MC tuning Phase D: AmBe v4 data vs Stage 2 QE scan, per PMT type"
+campaign: "MC tuning"
+description: >
+  Phase D of the MC-tuning plan (campaigns/mc-tuning/WORKLOG_mc_tuning.md). Our AmBe selection, same as the step-3
+  forward fold (configs/step3_ambe2v4_bkgnorm.yaml): TA ClusterFinder 20 ns / 5 hits + C++ time merge clusters with
+  time in 2-67 us on veto-passing triggers, data IC-gated 700-1200, no PE / charge-balance box. MC = the Stage 2
+  scan points (one 6256 dummy trigger overlaid per event = the accidentals); data minus false starts = F_rsb_g(run) x
+  veto-passing IC-gated 6264 clusters (frozen factors, md5 checked). Charge per PMT type from Cluster_HitChankey /
+  Cluster_HitPE and the geometry CSV; the 15 documented OFF PMTs masked on both sides. chi2 = Doran's resampled
+  shape chi2 with the false-start histogram subtracted (src/ambe/tuning/ambe_ours.py).
+output_root: ambe_output
+
+tune_ambe:
+  data_config: configs/data_ambe2v4_bkgnorm_nobox.yaml
+  data_method: clusterfinder_tree
+  gate: ic
+  factors_csv: ambe_output/ambe_data/AmBe2.0v4_bkgnorm/csv/nosourcenorm_icrun_factors.csv
+  factors_md5: 5c9b2883b60b34087b305901e65ee7ba
+  background_run: 6264
+  window_ns: [2000, 67000]
+  mc_method: clusterfinder
+  mc_configs:
+    qe1p20_ce1: configs/mctune_mc_ambe_stage2_qe1p20_ce1.yaml
+    qe1p40_ce1: configs/mctune_mc_ambe_stage2_qe1p40_ce1.yaml
+    qe1p60_ce1: configs/mctune_mc_ambe_stage2_qe1p60_ce1.yaml
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/nbrun/run_agreement/lib/FullTankPMTGeometry.csv
+  dead_mask: [333, 337, 342, 343, 345, 346, 349, 352, 358, 359, 408, 416, 431, 444, 445]
+  groups: [total, hamamatsu, watchboy, watchman, lux, etel, lux_etel]
+  n_trials: 1000
+  seed: 12345

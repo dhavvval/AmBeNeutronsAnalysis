@@ -1,0 +1,73 @@
+run_name: mctune_stevenhits_v1_norep
+campaign: "MC tuning"
+description: >
+  Steven's own hits comparison (thesis fig. 3.6b, sec. 3.3.3) repeated with his data (Michels_v1, throughgoing_muons_v1) and his
+  waveform MC, repeat hits excluded in data and MC (user 12/21). Michel samples: 0 = QE 1.25, 1 = QE 1.50 (all types equal), 2 + 3 = QE 1.50 with
+  HM/WM x1.25 (his tune). Thru: his tune only. His dead list and Michel muon window.
+output_root: ambe_output
+inputs:
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/FullTankPMTGeometry.csv
+  michel_data: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/Michels_v1.root
+  thru_data: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/throughgoing_muons_v1.root
+  michel_mc_dirs:
+    - /exp/annie/data/users/doran/WCSim_dirt_muons/corrected_waveform/QE_1.25
+    - /exp/annie/data/users/doran/WCSim_dirt_muons/corrected_waveform/QE_1.50
+    - /exp/annie/data/users/doran/WCSim_dirt_muons/corrected_waveform/QE_1.50_HM_1.25
+    - /exp/annie/data/users/doran/WCSim_dirt_muons/corrected_waveform/QE_1.50_HM_1.25_2
+  thru_mc_dirs:
+    - /exp/annie/data/users/doran/WCSim_thru_muons/corrected_waveform/QE_1.50_HM_1.25
+cuts:
+  dead_mask: [416, 343, 358, 359, 408, 366]
+  michel_mc:
+    muon_pe_extract: [900, 4000]
+    michel_dt_ns: [200, 5000]
+  count_unique_pmts: true
+  exclude_repeat_hits: true
+  michel_ccb_max: 0.18
+  michel_muon_pe: [900, 3600]
+fit_params:
+  trials: 1000
+  seed: 12345
+  rng: per_row
+  mask: masked
+  binning:
+    michel.total: [40, 500, 25]
+    thru.total: [500, 6500, 100]
+    michel.hamamatsu: [0, 250, 10]
+    thru.hamamatsu: [0, 2800, 50]
+    michel_hits.hamamatsu: [0, 52, 2]
+    thru_hits.hamamatsu: [14, 58, 1]
+    michel_npmt.hamamatsu: [0, 52, 2]
+    thru_npmt.hamamatsu: [14, 58, 1]
+    michel_qperhit.hamamatsu: [1, 10.5, 0.5]
+    thru_qperhit.hamamatsu: [2, 84, 2]
+    michel_qperpmt.hamamatsu: [1, 10.5, 0.5]
+    thru_qperpmt.hamamatsu: [2, 84, 2]
+    michel.watchboy: [0, 250, 10]
+    thru.watchboy: [0, 2800, 50]
+    michel_hits.watchboy: [0, 52, 2]
+    thru_hits.watchboy: [14, 58, 1]
+    michel_npmt.watchboy: [0, 52, 2]
+    thru_npmt.watchboy: [14, 58, 1]
+    michel_qperhit.watchboy: [1, 10.5, 0.5]
+    thru_qperhit.watchboy: [2, 84, 2]
+    michel_qperpmt.watchboy: [1, 10.5, 0.5]
+    thru_qperpmt.watchboy: [2, 84, 2]
+    michel.lux_etel: [0, 250, 10]
+    thru.lux_etel: [0, 2800, 50]
+    michel_hits.lux_etel: [0, 52, 2]
+    thru_hits.lux_etel: [14, 58, 1]
+    michel_npmt.lux_etel: [0, 52, 2]
+    thru_npmt.lux_etel: [14, 58, 1]
+    michel_qperhit.lux_etel: [1, 10.5, 0.5]
+    thru_qperhit.lux_etel: [2, 84, 2]
+    michel_qperpmt.lux_etel: [1, 10.5, 0.5]
+    thru_qperpmt.lux_etel: [2, 84, 2]
+    michel_hits.total: [20, 124, 4]
+    michel_npmt.total: [20, 124, 4]
+    thru_hits.total: [90, 136, 1]
+    thru_npmt.total: [90, 136, 1]
+    michel_qperhit.total: [1, 10.5, 0.5]
+    michel_qperpmt.total: [1, 10.5, 0.5]
+    thru_qperhit.total: [2, 84, 2]
+    thru_qperpmt.total: [2, 84, 2]

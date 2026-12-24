@@ -1,0 +1,9 @@
+run_name: mctune_pot_fy26_all
+campaign: "MC tuning"
+description: >
+  Delivered POT (BeamFetcherV2, TOR860, Steven's horn/toroid windows) for every FY26 beam run 5863-6218 (runconfig 34/45),
+  with daily POT and the cumulative plot in Steven's thesis Fig. 2.25 form; the second curve marks the fy26b1 runs used in
+  the MC tuning (`ambe tune pot --plots --analysis-runs .../fy26b1_complete_runs.list`).
+output_root: ambe_output
+inputs:
+  run_list: /exp/annie/app/users/dajana/EB_BC_TA_work/fy26beam/grid/fy26_runlist.txt

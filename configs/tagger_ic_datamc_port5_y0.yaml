@@ -1,0 +1,22 @@
+run_name: tagger_ic_datamc_port5_y0
+description: "BGO tagger IC, accepted/rejected IC and baseline noise: AmBe 2.0v4 port 5, y = 0 (run 6046) vs WCSim tagger MC (gamma44, neutron), shapes only"
+campaign: "AmBe 2.0v4"
+
+inputs:
+  # Stage-1 features of the port5center IC-scan pass (data/processor.py compute_waveform_features).
+  data_features:
+    - /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/TriggerSummary/WaveformFeatures_AmBe2.0v4_port5center_icwide_6046.parquet
+  # Raw traces for the second-pulse range the MC record covers and for the pre-pulse noise.
+  data_raw: /pnfs/annie/persistent/users/dajana/AmBe/AmBe2.0v4
+  mc:
+    gamma44: /pnfs/annie/persistent/users/dajana/AmBeTagger_WCSim/production20261202/gamma44/wcsim_[0-9]*.root
+    neutron: /pnfs/annie/persistent/users/dajana/AmBeTagger_WCSim/production20261202/neutron/wcsim_[0-9]*.root
+
+tagger:
+  runs: [6046]
+  raw_files_per_run: 4
+  noise_samples: [0, 250]
+  seed: 12345
+  # 6265 (July, also port 5 y = 0) is left out: its 4.4 MeV peak sits ~5% lower (median IC 926 vs 977) and the
+  # July DAQ added a 2 us double-pulse veto (second-pulse fraction 28.5% vs 38.3%).
+  data_label: "Data: AmBe 2.0v4, port 5, y = 0 cm (run 6046)"

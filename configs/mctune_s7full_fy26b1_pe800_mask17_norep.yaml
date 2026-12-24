@@ -1,0 +1,79 @@
+run_name: mctune_s7full_fy26b1_pe800_mask17_norep
+campaign: "MC tuning"
+description: >
+  S7a at full size (800 Michel + 250 thru jobs) vs FY26 data. Data, cuts, mask17, repeat-hit exclusion and binning exactly as
+  mctune_s7_fy26b1_pe800_mask17_norep (first stage, 200 + 125 jobs). MC samples 0/1/2 = S7a (HM 1.75, WB 1.33, LUX+ETEL 1.27; dead17),
+  tune1217 (Michel 1.425, thru 1.35; dead15), QE 1.60 (dead15, Michel 796 of 800 jobs), all cut to the same jobs
+  (links in mc-tuning/s7/same_jobs_800_250). Rule and limits fixed beforehand: HANDOFF_s7_per_type_samples.md sections 7a and 7c.
+output_root: ambe_output
+inputs:
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/FullTankPMTGeometry.csv
+  michel_data: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/mctune_beam_fy26b1/root/Michels.root
+  thru_data: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/mctune_beam_fy26b1/root/throughgoing_muons.root
+  michel_mc_dirs:
+    - /exp/annie/data/users/dajana/mc-tuning/s7/same_jobs_800_250/s7a/michel
+    - /exp/annie/data/users/dajana/mc-tuning/s7/same_jobs_800_250/tune1217/michel
+    - /exp/annie/data/users/dajana/mc-tuning/s7/same_jobs_800_250/qe1p60/michel
+  thru_mc_dirs:
+    - /exp/annie/data/users/dajana/mc-tuning/s7/same_jobs_800_250/s7a/thru
+    - /exp/annie/data/users/dajana/mc-tuning/s7/same_jobs_800_250/tune1217/thru
+    - /exp/annie/data/users/dajana/mc-tuning/s7/same_jobs_800_250/qe1p60/thru
+cuts:
+  dead_mask: [333, 337, 342, 343, 345, 346, 349, 351, 352, 358, 359, 370, 408, 416, 431, 444, 445]
+  michel_mc:
+    muon_pe_extract: [900, 4000]
+    michel_dt_ns: [200, 5000]
+    muon_t_max_ns: 1120
+  thru_mc:
+    t_max_ns: 1120
+  count_unique_pmts: true
+  exclude_repeat_hits: true
+  michel_ccb_max: 0.18
+  michel_pe_max: 800
+  michel_muon_pe: [1000, 4000]
+fit_params:
+  trials: 1000
+  seed: 12345
+  rng: per_row
+  mask: masked
+  binning:
+    michel.total: [40, 500, 25]
+    thru.total: [500, 6500, 100]
+    michel.hamamatsu: [0, 250, 10]
+    thru.hamamatsu: [0, 2800, 50]
+    michel_hits.hamamatsu: [0, 52, 2]
+    thru_hits.hamamatsu: [14, 58, 1]
+    michel_npmt.hamamatsu: [0, 52, 2]
+    thru_npmt.hamamatsu: [14, 58, 1]
+    michel_qperhit.hamamatsu: [1, 10.5, 0.5]
+    thru_qperhit.hamamatsu: [2, 84, 2]
+    michel_qperpmt.hamamatsu: [1, 10.5, 0.5]
+    thru_qperpmt.hamamatsu: [2, 84, 2]
+    michel.watchboy: [0, 250, 10]
+    thru.watchboy: [0, 2800, 50]
+    michel_hits.watchboy: [0, 52, 2]
+    thru_hits.watchboy: [14, 58, 1]
+    michel_npmt.watchboy: [0, 52, 2]
+    thru_npmt.watchboy: [14, 58, 1]
+    michel_qperhit.watchboy: [1, 10.5, 0.5]
+    thru_qperhit.watchboy: [2, 84, 2]
+    michel_qperpmt.watchboy: [1, 10.5, 0.5]
+    thru_qperpmt.watchboy: [2, 84, 2]
+    michel.lux_etel: [0, 250, 10]
+    thru.lux_etel: [0, 2800, 50]
+    michel_hits.lux_etel: [0, 52, 2]
+    thru_hits.lux_etel: [14, 58, 1]
+    michel_npmt.lux_etel: [0, 52, 2]
+    thru_npmt.lux_etel: [14, 58, 1]
+    michel_qperhit.lux_etel: [1, 10.5, 0.5]
+    thru_qperhit.lux_etel: [2, 84, 2]
+    michel_qperpmt.lux_etel: [1, 10.5, 0.5]
+    thru_qperpmt.lux_etel: [2, 84, 2]
+    michel_hits.total: [20, 124, 4]
+    michel_npmt.total: [20, 124, 4]
+    thru_hits.total: [90, 136, 1]
+    thru_npmt.total: [90, 136, 1]
+    michel_qperhit.total: [1, 10.5, 0.5]
+    michel_qperpmt.total: [1, 10.5, 0.5]
+    thru_qperhit.total: [2, 84, 2]
+    thru_qperpmt.total: [2, 84, 2]

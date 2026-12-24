@@ -1,0 +1,38 @@
+run_name: mctune_ambe_phaseD2_prod1208_ndh
+display_label: "MC tuning Phase D.2: AmBe v4 data (prod1208) vs the NDH QE scan + the four D.2 per-type QE test points, per PMT type"
+campaign: "MC tuning"
+description: >
+  Phase D.2 scoring (campaigns/mc-tuning/WORKLOG_mc_tuning.md, OVERVIEW 8.8). Identical to mctune_ambe_phaseD_prod1208_ndh
+  (same data config, factors md5, selection, chi2, seed) with the four D.2 test samples added as MC points:
+  d2s1_charge (QEratio 1.63), d2s3_charge093 (1.52), d2s4_charge107 (1.74), d2s5_charge_ym38 (1.63, source y -3.8 cm),
+  all with qefiles/pmt_qe_d2_charge.txt. D.2 points have 2 files per position (scan points 20), so compare at a fixed draw
+  size (ambechi2 --k-per-side 28768, Doran's). The three scan points are kept so their numbers reproduce in this run dir.
+output_root: ambe_output
+
+tune_ambe:
+  data_config: configs/data_ambe2v4_prod1208_nobox.yaml
+  data_method: clusterfinder_tree
+  gate: ic
+  factors_csv: ambe_output/ambe_data/AmBe2.0v4_prod1208/csv/nosourcenorm_icrun_factors.csv
+  factors_md5: 6a36b953e2775ba831c381441c010da4
+  background_run: 6264
+  window_ns: [2000, 67000]
+  mc_method: clusterfinder
+  mc_configs:
+    qe1p20_ce1: configs/mctune_mc_ambe_stage2_qe1p20_ce1_ndh.yaml
+    qe1p40_ce1: configs/mctune_mc_ambe_stage2_qe1p40_ce1_ndh.yaml
+    qe1p60_ce1: configs/mctune_mc_ambe_stage2_qe1p60_ce1_ndh.yaml
+    d2s1_charge: configs/mctune_mc_ambe_phaseD2_d2s1_charge_ndh.yaml
+    d2s3_charge093: configs/mctune_mc_ambe_phaseD2_d2s3_charge093_ndh.yaml
+    d2s4_charge107: configs/mctune_mc_ambe_phaseD2_d2s4_charge107_ndh.yaml
+    d2s5_charge_ym38: configs/mctune_mc_ambe_phaseD2_d2s5_charge_ym38_ndh.yaml
+  point_labels:
+    d2s1_charge: "per-type QE, charge-tuned"
+    d2s3_charge093: "per-type QE, charge-tuned x 0.93"
+    d2s4_charge107: "per-type QE, charge-tuned x 1.07"
+    d2s5_charge_ym38: "per-type QE, charge-tuned, source -3.8 cm"
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/nbrun/run_agreement/lib/FullTankPMTGeometry.csv
+  dead_mask: [333, 337, 342, 343, 345, 346, 349, 352, 358, 359, 408, 416, 431, 444, 445]
+  groups: [total, hamamatsu, watchboy, watchman, lux, etel, lux_etel]
+  n_trials: 1000
+  seed: 12345

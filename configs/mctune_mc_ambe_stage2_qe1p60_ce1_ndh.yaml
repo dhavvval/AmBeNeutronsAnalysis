@@ -1,0 +1,55 @@
+run_name: mctune_mc_ambe_stage2_qe1p60_ce1_ndh
+display_label: "AmBe MC tuning scan point qe1p60_ce1 (QEratio 1.60, angular CE on, no tilt), waveform model in the data clock, 6256 overlay, 15 dead PMTs, NoDoubleHits as the prod1208 data"
+campaign: "MC tuning"
+description: >
+  Stage 2 scan point qe1p60_ce1: WCSim tuning build tuning/angularCE-typeQE bd12cc9 (QEratio = QEratioWB = 1.60, all PMT types
+  equal, PMTAngularCE 1, PMTtilt 0, tagger off), GPS neutrons with Steven Doran's AmBe spectrum, 25 positions x 20 files x
+  1000 events, same seeds at every point. ToolAnalysis = the chain of mc_ambe_v3fix_wf_dtho6256 (EB_BC_TA_pr/full 13cf277,
+  staged tarball 7c5112e6): PMTWaveformSim TimeShift 1074 (data clock), PhaseIIADCHitFinder WaveformMCHits,
+  DummyTriggerHitsOverlay (one 6256 trigger per event, TimeOffset 0), ClusterFinder 20 ns / 5 hits + C++ time merge
+  50/2000, 15-PMT mask. Everything below this block equals mc_ambe_v3fix_wf_dtho6256.yaml.
+  NDH variant (2026-12-10): same WCSim files; TA = production branch 052f264 union build (EB_BC_TA_work/prod_20261208,
+  the build of the prod1208 data tarball), PhaseIIADCHitFinder PulseWindowType NoDoubleHits (tarball --set), overlay
+  rebuilt from the prod1208 BeamCluster_6256.root; tarball AmBeToolAnalysis_wf_dtho_ndh_grid.tar.gz (md5 in
+  mc-tuning/prod1208_ndh/). main.py --chain wf_dtho_ndh --overlay-run 6256 --pmt-mask doc15.
+output_root: ambe_output
+inputs:
+  root_files:
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p60_ce1_wf_dataclock_dtho6256_ndh_dead15/*/ANNIEEvent_MC_AmBe_*.root
+cuts:
+  min_pulses_per_event: 0
+  time_min_ns: 2000
+  time_max_ns: 67000
+
+truth:
+  hit_source: mchit
+  dp_offset_ns: 0.0
+
+mc_clock:
+  sample_time_shift_ns: 1074
+
+residual:
+  cc_only: false
+  prompt_window_ns: 2000
+
+features:
+  min_samples: 5
+  xi: 0.01
+  t_unit_ns: 25.0
+  hit_prefilter_ns: 0.0
+  truth_window_ns: 75.0
+
+capture_truth:
+  window_ns: [2000, 67000]
+
+clusterindex:
+  window_ns: [2000, 67000]
+  label_map: /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p60_ce1_wf_dataclock_dtho6256_ndh_dead15/label_map.txt
+
+geometry:
+  pmt_geometry:   /exp/annie/app/users/dajana/EB_BC_TA/configfiles/LoadGeometry/FullTankPMTGeometry.csv
+  timing_offsets: /exp/annie/app/users/dajana/EB_BC_TA/configfiles/LoadGeometry/TankPMTTimingOffsets.csv
+  frame: tank
+  apply_timing_offsets: false
+
+fit_params: {}
