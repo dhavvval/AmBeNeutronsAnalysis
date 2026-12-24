@@ -1,0 +1,88 @@
+run_name: mctune_s6_fy26b1_pe800_mask17_cbin
+campaign: "MC tuning"
+description: >
+  COMMON BINS (user 12/21 review): totals with Steven's edges (tuning_MC_Data_agreement.ipynb: Michel arange(40,500,25), thru
+  arange(500,6500,100)); one binning per observable shared by HM, WB and LUX+ETEL. Adds unique-PMT counts (count_unique_pmts).
+  MASK17 = FY26 MASK (user 12/21): the 15 OFF PMTs of the dead-PMT document + 351 and 370 (no hits in FY26 data,
+  mc-tuning/diag/dead_pmt_occupancy_by_run.csv); 366 (Steven's mask) is NOT masked: active in FY26 (0.90 hits per thru muon vs
+  0.99 for ETEL neighbours, all 58 runs). As mctune_s6_fy26b1_pe800 otherwise; fresh extraction (mask applied there).
+  PE800 VARIANT (user 12/21): as mctune_s6_fy26b1 plus Michel cluster charge < 800 p.e. on both sides (cuts.michel_pe_max;
+  the data already pass it by selection, so only the MC changes). chi2 reruns from the mctune_s6_fy26b1 extraction (--cache-dir).
+  S6 Michel + through-going chi2 on FY26 data. Data = S3 output of mctune_beam_fy26b1 (60 complete fy26b1 runs; 6084 added
+  when it lands; Michel parents only from runs <= 6052, the charge-triggered extended readout stops from 6065).
+  MC = S5 TA products (tank overlay = 6256 dummy triggers, tarball 23e5ed57, 15 dead PMTs), all PMT types equal:
+  samples 0/1/2 = QEratio 1.20/1.40/1.60; tune1217 (Michel 1.425, thru 1.35) appended when its TA lands.
+  Steven's selections, our clustering (CF 20 ns) on both sides; MC muon time cuts moved by the 970 ns TimeShift (150 -> 1120 ns).
+  Michel parent muon window 1000-4000 PE on data and MC (user 12/18, option b); Steven's MC 900-3600 as a side variant
+  (--michel-muon-pe 900,3600, same extraction). Decision rules: WORKLOG_mc_tuning 2026-12-18 "S6 decision rules".
+output_root: ambe_output
+inputs:
+  geometry_csv: /exp/annie/app/users/dajana/MC-tuning-recreation/MC_tuning/lib/FullTankPMTGeometry.csv
+  michel_data: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/mctune_beam_fy26b1/root/Michels.root
+  thru_data: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/mctune_beam_fy26b1/root/throughgoing_muons.root
+  michel_mc_dirs:
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p20_ce1_michel_fy26_dtho6256_dead15/michel
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p40_ce1_michel_fy26_dtho6256_dead15/michel
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p60_ce1_michel_fy26_dtho6256_dead15/michel
+  thru_mc_dirs:
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p20_ce1_thru_fy26_dtho6256_dead15/thru
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p40_ce1_thru_fy26_dtho6256_dead15/thru
+    - /pnfs/annie/persistent/users/dajana/output/AmBe_MC_toolchain/mctune/stage2/qe1p60_ce1_thru_fy26_dtho6256_dead15/thru
+cuts:
+  dead_mask: [333, 337, 342, 343, 345, 346, 349, 351, 352, 358, 359, 370, 408, 416, 431, 444, 445]
+  michel_mc:
+    muon_pe_extract: [900, 4000]
+    michel_dt_ns: [200, 5000]
+    muon_t_max_ns: 1120
+  thru_mc:
+    t_max_ns: 1120
+  count_unique_pmts: true
+  michel_ccb_max: 0.18
+  michel_pe_max: 800
+  michel_muon_pe: [1000, 4000]
+fit_params:
+  trials: 1000
+  seed: 12345
+  rng: per_row
+  mask: masked
+  binning:
+    michel.total: [40, 500, 25]
+    thru.total: [500, 6500, 100]
+    michel.hamamatsu: [0, 250, 10]
+    thru.hamamatsu: [0, 2800, 50]
+    michel_hits.hamamatsu: [0, 52, 2]
+    thru_hits.hamamatsu: [14, 58, 1]
+    michel_npmt.hamamatsu: [0, 52, 2]
+    thru_npmt.hamamatsu: [14, 58, 1]
+    michel_qperhit.hamamatsu: [1, 10.5, 0.5]
+    thru_qperhit.hamamatsu: [2, 84, 2]
+    michel_qperpmt.hamamatsu: [1, 10.5, 0.5]
+    thru_qperpmt.hamamatsu: [2, 84, 2]
+    michel.watchboy: [0, 250, 10]
+    thru.watchboy: [0, 2800, 50]
+    michel_hits.watchboy: [0, 52, 2]
+    thru_hits.watchboy: [14, 58, 1]
+    michel_npmt.watchboy: [0, 52, 2]
+    thru_npmt.watchboy: [14, 58, 1]
+    michel_qperhit.watchboy: [1, 10.5, 0.5]
+    thru_qperhit.watchboy: [2, 84, 2]
+    michel_qperpmt.watchboy: [1, 10.5, 0.5]
+    thru_qperpmt.watchboy: [2, 84, 2]
+    michel.lux_etel: [0, 250, 10]
+    thru.lux_etel: [0, 2800, 50]
+    michel_hits.lux_etel: [0, 52, 2]
+    thru_hits.lux_etel: [14, 58, 1]
+    michel_npmt.lux_etel: [0, 52, 2]
+    thru_npmt.lux_etel: [14, 58, 1]
+    michel_qperhit.lux_etel: [1, 10.5, 0.5]
+    thru_qperhit.lux_etel: [2, 84, 2]
+    michel_qperpmt.lux_etel: [1, 10.5, 0.5]
+    thru_qperpmt.lux_etel: [2, 84, 2]
+    michel_hits.total: [20, 124, 4]
+    michel_npmt.total: [20, 124, 4]
+    thru_hits.total: [90, 136, 1]
+    thru_npmt.total: [90, 136, 1]
+    michel_qperhit.total: [1, 10.5, 0.5]
+    michel_qperpmt.total: [1, 10.5, 0.5]
+    thru_qperhit.total: [2, 84, 2]
+    thru_qperpmt.total: [2, 84, 2]

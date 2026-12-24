@@ -69,6 +69,38 @@ BINNING = {
 }
 
 
+OBS_BINNING = {
+    ("michel_hits", "total"): (20, 124, 4.0), ("michel_hits", "hamamatsu"): (0, 52, 2.0),
+    ("michel_hits", "watchboy"): (0, 52, 2.0), ("michel_hits", "lux_etel"): (0, 32, 1.0),
+    ("thru_hits", "total"): (90, 136, 1.0), ("thru_hits", "hamamatsu"): (28, 49, 1.0),
+    ("thru_hits", "watchboy"): (30, 57, 1.0), ("thru_hits", "lux_etel"): (15, 37, 1.0),
+    ("michel_qperhit", "total"): (1, 10.25, 0.25), ("michel_qperhit", "hamamatsu"): (1, 10.5, 0.5),
+    ("michel_qperhit", "watchboy"): (1, 10.5, 0.5), ("michel_qperhit", "lux_etel"): (1, 10.5, 0.5),
+    ("thru_qperhit", "total"): (5, 66.5, 1.5), ("thru_qperhit", "hamamatsu"): (5, 82.5, 2.5),
+    ("thru_qperhit", "watchboy"): (5, 62, 2.0), ("thru_qperhit", "lux_etel"): (2, 82, 2.5),
+}
+BINNING.update(OBS_BINNING)
+OBSERVABLES = {"charge": ("Cluster charge [p.e.]", "p.e."), "hits": ("Hits per cluster", "hits"),
+               "qperhit": ("Charge per hit [p.e.]", "p.e."), "npmt": ("PMTs hit per cluster", "PMTs"),
+               "qperpmt": ("Charge per hit PMT [p.e.]", "p.e.")}
+UNSCALED = ("hits", "npmt")
+
+
+def obs_values(rec, field, observable="charge"):
+    """Per-cluster observable of one PMT group: charge (q_), hits (n_), charge per hit (q_/n_, 0 where n_ = 0), or the
+    same with each PMT counted once (npmt, qperpmt: u_ fields, extraction with cuts.count_unique_pmts)."""
+    if observable == "charge":
+        return rec["q_" + field]
+    if observable == "hits":
+        return rec["n_" + field].astype(float)
+    if observable in ("npmt", "qperpmt") and "u_" + field not in rec:
+        raise ValueError("no u_ fields in this cache: extract with cuts.count_unique_pmts: true")
+    if observable == "npmt":
+        return rec["u_" + field].astype(float)
+    n = rec[("u_" if observable == "qperpmt" else "n_") + field]
+    return np.where(n > 0, rec["q_" + field] / np.maximum(n, 1), 0.0)
+
+
 def binning(scheme: str, group: str, overrides: Optional[dict] = None) -> np.ndarray:
     key = f"{scheme}.{group}"
     if key not in (overrides or {}) and (scheme, group) not in BINNING:
@@ -115,6 +147,11 @@ def summarise_cluster(hit_ids, hit_pes, lookups) -> dict:
             sel = member[idx]
             out[f"{mask_label}_{group}"] = (float(pe[sel].sum()), int(sel.sum()))
     return out
+
+
+def count_unique_pmts(hit_ids, lookups) -> dict:
+    idx = np.unique(np.asarray(hit_ids, dtype=np.int64) - CHANNEL_OFFSET)
+    return {f"{m}_{g}": int(member[idx].sum()) for m, lookup in lookups.items() for g, member in lookup.items()}
 
 
 # --------------------------------------------------------------------------- #
@@ -236,7 +273,8 @@ def _run_row(task):
 
 def michel_thru_tasks(group, michel_data=None, michel_mc=None, thru_data=None, thru_mc=None, *, mask="masked",
                       require_hit=True, michel_ccb_max=0.18, michel_mc_samples=None, michel_muon_pe=None,
-                      mc_scale=None, bin_overrides=None, thru_mc_samples=None, michel_pe_max=None):
+                      mc_scale=None, bin_overrides=None, thru_mc_samples=None, michel_pe_max=None,
+                      observable="charge"):
     """(kind, label, group, (data values, MC values), bins) of the Michel and thru rows of one PMT group:
     the selection shared by build_table and the Data/MC plots."""
     field = f"{mask}_{group}"
@@ -254,22 +292,24 @@ def michel_thru_tasks(group, michel_data=None, michel_mc=None, thru_data=None, t
         if michel_muon_pe is not None and "muon_pe" in michel_mc:
             lo, hi = michel_muon_pe
             mm_cut &= (michel_mc["muon_pe"] >= lo) & (michel_mc["muon_pe"] <= hi)
-        dv = michel_data["q_" + field][md_cut]
-        mv = michel_mc["q_" + field][mm_cut] * r
+        dv = obs_values(michel_data, field, observable)[md_cut]
+        mv = obs_values(michel_mc, field, observable)[mm_cut] * (r if observable not in UNSCALED else 1.0)
         if req:
             dv = dv[michel_data["n_" + field][md_cut] > 0]
             mv = mv[michel_mc["n_" + field][mm_cut] > 0]
-        tasks.append(("michel", "Michel", group, (dv, mv), binning("michel", group, bin_overrides)))
+        sch = "michel" if observable == "charge" else f"michel_{observable}"
+        tasks.append(("michel", "Michel", group, (dv, mv), binning(sch, group, bin_overrides)))
     if thru_data is not None:
         tm_cut = np.ones(len(thru_mc["ccb"]), dtype=bool)
         if thru_mc_samples is not None and "sample" in thru_mc:
             tm_cut &= np.isin(thru_mc["sample"], list(thru_mc_samples))
-        dv = thru_data["q_" + field]
-        mv = thru_mc["q_" + field][tm_cut] * r
+        dv = obs_values(thru_data, field, observable)
+        mv = obs_values(thru_mc, field, observable)[tm_cut] * (r if observable not in UNSCALED else 1.0)
         if req:
             dv = dv[thru_data["n_" + field] > 0]
             mv = mv[thru_mc["n_" + field][tm_cut] > 0]
-        tasks.append(("thru", "Thru-mu", group, (dv, mv), binning("thru", group, bin_overrides)))
+        sch = "thru" if observable == "charge" else f"thru_{observable}"
+        tasks.append(("thru", "Thru-mu", group, (dv, mv), binning(sch, group, bin_overrides)))
     return tasks
 
 
@@ -278,7 +318,7 @@ def build_table(ambe_data, ambe_mc, michel_data=None, michel_mc=None, *,
                 seed=12345, rng_mode="shared", jobs=1, require_hit=True,
                 michel_ccb_max=0.18, michel_mc_samples=None, michel_muon_pe=None, mc_scale=None,
                 min_counts=10, bin_overrides=None, drop_x=(), michel_only=False,
-                thru_data=None, thru_mc=None, thru_mc_samples=None, michel_pe_max=None):
+                thru_data=None, thru_mc=None, thru_mc_samples=None, michel_pe_max=None, observable="charge"):
     """
     Rows in prd_table order: for each group, AmBe total, AmBe per depth, Michel.
     mc_scale: optional {group: factor} applied to MC cluster charge (scalar-R proxy).
@@ -288,7 +328,8 @@ def build_table(ambe_data, ambe_mc, michel_data=None, michel_mc=None, *,
     tasks = []
     mt_kw = dict(mask=mask, require_hit=require_hit, michel_ccb_max=michel_ccb_max,
                  michel_mc_samples=michel_mc_samples, michel_muon_pe=michel_muon_pe, mc_scale=mc_scale,
-                 bin_overrides=bin_overrides, thru_mc_samples=thru_mc_samples, michel_pe_max=michel_pe_max)
+                 bin_overrides=bin_overrides, thru_mc_samples=thru_mc_samples, michel_pe_max=michel_pe_max,
+                 observable=observable)
 
     for group in groups:
         field = f"{mask}_{group}"
@@ -398,9 +439,13 @@ def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
     p.add_argument("--thru-samples", help="comma list of thru MC dir indices to keep (default all)")
     p.add_argument("--thru-pseudo-data", type=int, metavar="SAMPLE",
                    help="MC-only closure: the even-indexed thru candidates of MC sample SAMPLE replace the thru data")
+    p.add_argument("--observable", choices=list(OBSERVABLES), default="charge",
+                   help="Michel/thru observable per PMT group: cluster charge (default), hits per cluster, charge per hit, PMTs hit, charge per hit PMT; "
+                        "a non-default observable is prefixed to the tag")
     p.add_argument("--tag", default="", help="suffix of the output file names")
     p.add_argument("--plots", action="store_true",
                    help="also draw the Michel/thru Data/MC charge plots (Doran format, MC / Data panel) per PMT group")
+    p.add_argument("--title-note", help="text added to the plot titles (sample, size, pass rule)")
     a = p.parse_args(list(argv or []))
 
     fp = ctx.fit_params or {}
@@ -444,14 +489,16 @@ def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
                      bin_overrides=bins,
                      drop_x=tuple(int(v) for v in a.drop_x.split(",")) if a.drop_x else (),
                      michel_only=a.michel_only, thru_data=td, thru_mc=tm, thru_mc_samples=t_samples,
-                     michel_pe_max=pe_max)
+                     michel_pe_max=pe_max, observable=a.observable)
 
-    tag = f"_{a.tag}" if a.tag else ""
+    tag = "_".join(x for x in ((a.observable if a.observable != "charge" else ""), a.tag) if x)
+    tag = f"_{tag}" if tag else ""
     ctx.csv_dir.mkdir(parents=True, exist_ok=True)
     csv = ctx.csv_path(f"chi2_table{tag}")
     df.assign(trials=trials, seed=seed, mask=mask, rng=rng_mode, cache=str(cache),
               michel_pseudo_data=str(a.michel_pseudo_data),
               michel_mc_samples=str(samples), michel_muon_pe=str(muon_pe), michel_pe_max=str(pe_max),
+              observable=a.observable,
               thru=str(td is not None), thru_pseudo_data=str(a.thru_pseudo_data), thru_mc_samples=str(t_samples),
               bin_overrides=str(bins or ""), drop_x=str(a.drop_x or "")).to_csv(csv, index=False)
     text = format_table(df, trials, seed, mask)
@@ -465,14 +512,15 @@ def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
         plot_michel_thru(ctx, df, groups, md, mm, td, tm, trials, seed, tag, note,
                          mask=mask, michel_ccb_max=(ctx.cuts or {}).get("michel_ccb_max", 0.18),
                          michel_mc_samples=samples, michel_muon_pe=muon_pe, mc_scale=fp.get("mc_scale"),
-                         bin_overrides=bins, thru_mc_samples=t_samples, michel_pe_max=pe_max)
+                         bin_overrides=bins, thru_mc_samples=t_samples, michel_pe_max=pe_max,
+                         observable=a.observable, title_note=a.title_note)
 
 
 MT_COLORS = {"michel": "tab:orange", "thru": "tab:red"}
 MT_TITLES = {"michel": "Michel electrons", "thru": "Through-going muons"}
 
 
-def plot_michel_thru(ctx, df, groups, md, mm, td, tm, trials, seed, tag, note, **kw):
+def plot_michel_thru(ctx, df, groups, md, mm, td, tm, trials, seed, tag, note, title_note=None, **kw):
     """One balanced draw per (sample, PMT group), as one chi2 trial: equal-count random subsamples, bins merged to
     >= 10 counts. The median chi2 / ndf over all trials comes from the chi2 table."""
     import matplotlib
@@ -482,6 +530,7 @@ def plot_michel_thru(ctx, df, groups, md, mm, td, tm, trials, seed, tag, note, *
     from .ambe_ours import GROUP_LABELS, STEVEN_RC, draw_datamc
 
     med = df.set_index(["row", "column"])
+    xlabel, unit = OBSERVABLES[kw.get("observable", "charge")]
     ctx.plots_dir.mkdir(parents=True, exist_ok=True)
     panels = {}
     for group in groups:
@@ -499,6 +548,9 @@ def plot_michel_thru(ctx, df, groups, md, mm, td, tm, trials, seed, tag, note, *
         for kind, rows in panels.items():
             big = plt.figure(figsize=(6 * len(rows), 5))
             gs = big.add_gridspec(1, len(rows), wspace=0.3)
+            if title_note:
+                big.suptitle(title_note, fontsize=16, y=0.99)
+                big.subplots_adjust(top=0.85)
             for j, (g, fb, cd, cm, bins, mtxt) in enumerate(rows):
                 title = f"{MT_TITLES[kind]}, {GROUP_LABELS.get(g, g)}"
                 z = np.zeros_like(cd)
@@ -508,8 +560,11 @@ def plot_michel_thru(ctx, df, groups, md, mm, td, tm, trials, seed, tag, note, *
                         spec = fig.add_gridspec(1, 1)[0, 0]
                     sg = spec.subgridspec(2, 1, height_ratios=[3, 1], hspace=0.05)
                     draw_datamc(fig.add_subplot(sg[0]), fig.add_subplot(sg[1]), fb, cd, cm, z, z, bins,
-                                MT_COLORS[kind], title, mtxt, note.get(kind), text_xy=(0.04, 0.9), headroom=1.75)
+                                MT_COLORS[kind], title, mtxt, note.get(kind), text_xy=(0.04, 0.9), headroom=1.75,
+                                xlabel=xlabel, unit=unit)
                     if fig is not big:
+                        if title_note:
+                            fig.suptitle(title_note, fontsize=9, y=0.99)
                         out = ctx.plot_path(f"datamc_{kind}_{g}{tag}")
                         fig.savefig(out); plt.close(fig)
             out = ctx.plot_path(f"datamc_{kind}_groups{tag}")
@@ -595,3 +650,193 @@ def cli_compare(ctx: RunContext, argv: Optional[Iterable[str]] = None):
     df.assign(ref=a.ref).to_csv(out, index=False)
     print(df[["x", "y", "z", "group", "n_test", "n_ref", "ratio", "chi2_per_dof", "dof"]].round(3).to_string(index=False))
     print(f"[tune compare] wrote {out}")
+
+
+# --------------------------------------------------------------------------- #
+# Michel/thru extrapolation: Steven's scalar-R proxy and a per-bin QE surrogate
+# --------------------------------------------------------------------------- #
+def _merged_bins(nominal, dv, mvs, min_counts=10):
+    cd, _ = np.histogram(dv, bins=nominal)
+    cm, _ = np.histogram(np.concatenate(mvs), bins=nominal)
+    return np.asarray(generate_merged_bins(nominal, cd, cm, min_counts))
+
+
+def surrogate_chi2_curve(dv, mvs, qes, qe_grid, nominal, degree=2, min_counts=10):
+    """Per-bin polynomial (in QE) of the MC shape normalised to the data count; chi2 = sum (d - m)^2 / (d + var_m)
+    on bins merged to >= min_counts. Returns (chi2 array, dof, bins, emulate) with emulate(q) -> (m, var_m)."""
+    fb = _merged_bins(nominal, dv, mvs, min_counts)
+    d, _ = np.histogram(dv, bins=fb)
+    nd = d.sum()
+    mean, var = [], []
+    for mv in mvs:
+        h, _ = np.histogram(mv, bins=fb)
+        s = nd / max(h.sum(), 1)
+        mean.append(h * s); var.append(h * s * s)
+    mean, var, q = np.array(mean), np.array(var), np.asarray(qes, float)
+    deg = min(degree, len(q) - 1)
+    cm = np.polyfit(q, mean, deg)
+    cv = np.polyfit(q, var, min(1, deg))
+
+    def emulate(x):
+        m = np.clip(np.polyval(cm, x) if cm.ndim == 1 else np.array([np.polyval(cm[:, b], x) for b in range(cm.shape[1])]), 0, None)
+        v = np.clip(np.array([np.polyval(cv[:, b], x) for b in range(cv.shape[1])]), 0, None)
+        if m.sum() > 0:
+            v = v * (nd / m.sum()) ** 2
+            m = m * nd / m.sum()
+        return m, v
+
+    def chi2_of(m, v):
+        den = d + v
+        ok = den > 0
+        return float(np.sum((d[ok] - m[ok]) ** 2 / den[ok])), int(ok.sum()) - 1
+
+    out = [chi2_of(*emulate(x)) for x in qe_grid]
+    return np.array([c for c, _ in out]), out[0][1], fb, emulate, chi2_of, d
+
+
+def cli_mtscan(ctx: RunContext, argv: Optional[Iterable[str]] = None):
+    """ambe tune mtscan: where would MC = data per PMT group, beyond the simulated QE points?
+    scalarR (Steven's proxy): MC charge of the group x R on top of each QE point, balanced-draw chi2 per R.
+    surrogate: per-bin quadratic in QE through the scan points (MC shape normalised to data), chi2 vs QE on a grid;
+    validated against real samples given with --check (cache:QE:sample)."""
+    import argparse
+    p = argparse.ArgumentParser(prog="ambe tune mtscan")
+    p.add_argument("--cache-dir", help="scan extraction (default <run_dir>/parquet)")
+    p.add_argument("--points", default="1.20,1.40,1.60", help="QE of MC sample indices 0,1,2,...")
+    p.add_argument("--mode", choices=["scalarR", "surrogate", "both"], default="both")
+    p.add_argument("--observable", choices=list(OBSERVABLES), default="charge")
+    p.add_argument("--groups", default="total,hamamatsu,watchboy,lux_etel")
+    p.add_argument("--r-grid", default="0.70,1.40,0.02")
+    p.add_argument("--qe-grid", default="1.00,2.20,0.01")
+    p.add_argument("--trials", type=int, default=200)
+    p.add_argument("--pseudo", type=int, metavar="SAMPLE",
+                   help="closure: the even half of MC sample SAMPLE replaces the data, its odd half stays in the MC")
+    p.add_argument("--check", action="append", default=[],
+                   help="CACHE_DIR:QE:SAMPLE[:michel|thru] of a real MC sample to compare with the surrogate prediction (repeatable)")
+    p.add_argument("--tag", default="")
+    a = p.parse_args(list(argv or []))
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from .ambe_ours import GROUP_LABELS, STEVEN_RC
+
+    cache = Path(a.cache_dir) if a.cache_dir else ctx.parquet_dir
+    qes = [float(x) for x in a.points.split(",")]
+    groups = a.groups.split(",")
+    cuts = ctx.cuts or {}
+    muon_pe = cuts.get("michel_muon_pe")
+    pe_max = cuts.get("michel_pe_max")
+    ccb = cuts.get("michel_ccb_max", 0.18)
+    fp = ctx.fit_params or {}
+    bins_over = dict(fp.get("binning") or {})
+    mask = fp.get("mask", "masked")
+    md, mm = _load_npz(cache / "michel_data.npz"), _load_npz(cache / "michel_mc.npz")
+    td, tm = _load_npz(cache / "thru_data.npz"), _load_npz(cache / "thru_mc.npz")
+    if a.pseudo is not None:
+        md, mm = pseudo_michel_split(mm, a.pseudo, muon_pe)
+        td, tm = pseudo_split(tm, a.pseudo)
+    kw = dict(mask=mask, michel_ccb_max=ccb, michel_muon_pe=muon_pe, michel_pe_max=pe_max, bin_overrides=bins_over,
+              observable=a.observable)
+
+    def task(group, k, scale=None, mdata=md, mmc=mm, tdata=td, tmc=tm):
+        return michel_thru_tasks(group, mdata, mmc, tdata, tmc, michel_mc_samples=[k], thru_mc_samples=[k],
+                                 mc_scale={group: scale} if scale else None, **kw)
+
+    tag = "_".join(x for x in (a.mode, a.observable, a.tag) if x)
+    rows, curves = [], []
+    rng = random.Random(fp.get("seed", 12345))
+    if a.mode in ("scalarR", "both") and a.observable not in UNSCALED:
+        lo, hi, st = (float(x) for x in a.r_grid.split(","))
+        rgrid = np.round(np.arange(lo, hi + 1e-9, st), 4)
+        for group in groups:
+            for k, qe in enumerate(qes):
+                res = {}
+                for R in rgrid:
+                    for kind, label, g, (dv, mv), b in task(group, k, R):
+                        c, dof, _ = trials_pooled(dv, mv, b, a.trials, rng)
+                        res.setdefault(kind, []).append((float(np.median(c)), int(np.median(dof))))
+                for kind, v in res.items():
+                    c = np.array([x for x, _ in v]); dof = np.array([x for _, x in v])
+                    i = int(np.argmin(c))
+                    j = slice(max(i - 3, 0), min(i + 4, len(c)))
+                    aa, bb, _ = np.polyfit(rgrid[j], c[j], 2)
+                    rbest = -bb / (2 * aa) if aa > 0 else rgrid[i]
+                    edge = i in (0, len(c) - 1)
+                    rows.append(dict(method="scalarR", sample=kind, group=group, base_qe=qe, best_R=rbest,
+                                     qe_equiv=qe * rbest, chi2_per_dof_min=c[i] / max(dof[i], 1), at_grid_edge=edge))
+                    curves.append(dict(method="scalarR", sample=kind, group=group, base_qe=qe, x=(qe * rgrid).tolist(),
+                                       y=(c / np.maximum(dof, 1)).tolist()))
+    if a.mode in ("surrogate", "both"):
+        lo, hi, st = (float(x) for x in a.qe_grid.split(","))
+        qgrid = np.round(np.arange(lo, hi + 1e-9, st), 4)
+        checks = []
+        for c in a.check:
+            parts = c.split(":")
+            checks.append((Path(parts[0]), float(parts[1]), int(parts[2]), parts[3] if len(parts) > 3 else None))
+        for group in groups:
+            per = [task(group, k) for k in range(len(qes))]
+            for t_i, (kind, label, g, (dv, _), nominal) in enumerate(per[0]):
+                mvs = [per[k][t_i][3][1] for k in range(len(qes))]
+                chi, dof, fb, emulate, chi2_of, d = surrogate_chi2_curve(dv, mvs, qes, qgrid, nominal)
+                i = int(np.argmin(chi))
+                r = dict(method="surrogate", sample=kind, group=group, qe_min=qgrid[i], chi2_per_dof_min=chi[i] / dof,
+                         at_grid_edge=i in (0, len(chi) - 1), extrapolated=not (min(qes) <= qgrid[i] <= max(qes)))
+                for k, q in enumerate(qes):
+                    real = chi2_of(*_hist_norm(mvs[k], fb, d.sum()))
+                    r[f"chi2dof_real_{q:.2f}"] = real[0] / real[1]
+                    r[f"chi2dof_emul_{q:.2f}"] = chi[int(np.argmin(np.abs(qgrid - q)))] / dof
+                if len(qes) >= 3:
+                    loo = surrogate_chi2_curve(dv, [mvs[0], mvs[-1]], [qes[0], qes[-1]], [qes[1]], nominal, degree=1)
+                    r[f"chi2dof_loo_linear_{qes[1]:.2f}"] = loo[0][0] / loo[1]
+                for cdir, cq, cs, ck in checks:
+                    if ck is not None and ck != kind:
+                        continue
+                    cmd, cmm = _load_npz(cdir / "michel_data.npz"), _load_npz(cdir / "michel_mc.npz")
+                    ctd, ctm = _load_npz(cdir / "thru_data.npz"), _load_npz(cdir / "thru_mc.npz")
+                    for kind2, _, _, (_, mv2), _ in task(group, cs, None, cmd, cmm, ctd, ctm):
+                        if kind2 == kind:
+                            real = chi2_of(*_hist_norm(mv2, fb, d.sum()))
+                            emu = chi2_of(*emulate(cq))
+                            r[f"check_{cq:.3f}_real"] = real[0] / real[1]
+                            r[f"check_{cq:.3f}_emul"] = emu[0] / emu[1]
+                rows.append(r)
+                curves.append(dict(method="surrogate", sample=kind, group=group, base_qe=np.nan, x=qgrid.tolist(),
+                                   y=(chi / dof).tolist()))
+    ctx.csv_dir.mkdir(parents=True, exist_ok=True)
+    df = pd.DataFrame(rows)
+    out = ctx.csv_path(f"mtscan_{tag}")
+    df.assign(observable=a.observable, pseudo=str(a.pseudo), cache=str(cache)).to_csv(out, index=False)
+    pd.DataFrame(curves).to_json(out.with_suffix(".curves.json"), orient="records")
+    pd.set_option("display.width", 250)
+    print(df.round(3).to_string())
+    print(f"[tune mtscan] wrote {out}")
+    ctx.plots_dir.mkdir(parents=True, exist_ok=True)
+    with matplotlib.rc_context(STEVEN_RC):
+        for kind in ("michel", "thru"):
+            sub = [c for c in curves if c["sample"] == kind]
+            if not sub:
+                continue
+            fig, axs = plt.subplots(1, len(groups), figsize=(5.5 * len(groups), 4.5), squeeze=False)
+            for ax, group in zip(axs[0], groups):
+                for c in sub:
+                    if c["group"] != group:
+                        continue
+                    if c["method"] == "surrogate":
+                        ax.plot(c["x"], c["y"], color="k", lw=2, label="surrogate")
+                    else:
+                        ax.plot(c["x"], c["y"], lw=1.5, label=f"scalar R on QE {c['base_qe']:.2f}")
+                ax.axvspan(min(qes), max(qes), color="0.92", zorder=0)
+                ax.set_title(f"{MT_TITLES[kind]}, {GROUP_LABELS.get(group, group)}", fontsize=13)
+                ax.set_xlabel("effective QE ratio"); ax.set_ylabel(r"$\chi^2$/dof")
+                ax.set_ylim(bottom=0)
+            axs[0][0].legend(fontsize=10, frameon=False)
+            fig.tight_layout()
+            pth = ctx.plot_path(f"mtscan_{kind}_{tag}")
+            fig.savefig(pth); plt.close(fig)
+            print(f"[tune mtscan] wrote {pth}")
+
+
+def _hist_norm(mv, fb, nd):
+    h, _ = np.histogram(mv, bins=fb)
+    s = nd / max(h.sum(), 1)
+    return h * s, h * s * s

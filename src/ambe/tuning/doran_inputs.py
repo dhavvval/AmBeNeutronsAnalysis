@@ -20,7 +20,7 @@ from typing import Iterable, Optional
 import numpy as np
 
 from ..context import RunContext
-from .chi2 import DEFAULT_DEAD_MASK, TYPE_GROUPS, build_all_lookups, load_pmt_types, summarise_cluster
+from .chi2 import DEFAULT_DEAD_MASK, TYPE_GROUPS, build_all_lookups, count_unique_pmts, load_pmt_types, summarise_cluster
 
 PORT_X_Z = {1: (0, -75), 3: (0, 102), 4: (75, 0), 5: (0, 0)}
 _POS_RE = re.compile(r"MC_AmBe_port(\d)_z(minus)?(\d+)")
@@ -41,11 +41,13 @@ def _fields(lookups):
     return [f"{m}_{g}" for m in lookups for g in TYPE_GROUPS]
 
 
-def _blank(fields, extra):
+def _blank(fields, extra, unique=False):
     rec = {k: [] for k in extra}
     for f in fields:
         rec["q_" + f] = []
         rec["n_" + f] = []
+        if unique:
+            rec["u_" + f] = []
     return rec
 
 
@@ -56,6 +58,26 @@ def _append(rec, sums, fields, **extra):
         q, n = sums[f]
         rec["q_" + f].append(q)
         rec["n_" + f].append(n)
+
+
+def _append_unique(rec, hit_ids, lookups, unique):
+    """cuts.count_unique_pmts: number of different PMTs with a hit per group (u_ fields)."""
+    if unique:
+        for f, u in count_unique_pmts(hit_ids, lookups).items():
+            rec["u_" + f].append(u)
+
+
+def drop_repeat_hits(ids, pes, times, tie_ns=2.0):
+    """cuts.exclude_repeat_hits: keep one hit per PMT and cluster, the first one (largest charge if several start within
+    tie_ns, i.e. one pulse counted twice). Returns (ids, pes) of the kept hits."""
+    ids, pes, times = np.asarray(ids).astype(np.int64), np.asarray(pes, float), np.asarray(times, float)
+    if len(ids) == 0:
+        return ids, pes
+    o = np.lexsort((times, ids))
+    start = np.flatnonzero(np.r_[True, np.diff(ids[o]) != 0])
+    t0 = np.repeat(times[o][start], np.diff(np.r_[start, len(ids)]))
+    q = np.where(times[o] - t0 < tie_ns, pes[o], -np.inf)
+    return ids[o][start], np.maximum.reduceat(q, start)
 
 
 def extract_ambe_data(path, lookups, flip_port4=True, skip=((0, 100, 102),)):
@@ -108,17 +130,20 @@ def extract_ambe_mc(mc_dir, lookups, cuts, skip=((0, 100, 102),)):
     return rec
 
 
-def extract_michel_data(path, lookups):
+def extract_michel_data(path, lookups, unique=False, norep=False):
     import uproot
     fields = _fields(lookups)
-    rec = _blank(fields, ("ccb", "sample"))
+    rec = _blank(fields, ("ccb", "sample"), unique)
     with uproot.open(path) as f:
         t = f["Michels"]
         hPE, hID = t["hitPE"].array(), t["hitID"].array()
+        hT = t["hitT"].array() if norep else None
         ccb = t["cluster_Qb"].array().to_numpy()
     for i in range(len(ccb)):
         ids = np.asarray(hID[i]).astype(np.int64)
-        _append(rec, summarise_cluster(ids, hPE[i], lookups), fields, ccb=ccb[i], sample=0)
+        ids, pe = drop_repeat_hits(ids, hPE[i], hT[i]) if norep else (ids, hPE[i])
+        _append(rec, summarise_cluster(ids, pe, lookups), fields, ccb=ccb[i], sample=0)
+        _append_unique(rec, ids, lookups, unique)
     return rec
 
 
@@ -138,11 +163,16 @@ def _flatten_event_tree(T):
             np.asarray(a.eventNumber), a.MRDhitT)
 
 
-def extract_michel_mc(mc_dirs, lookups, cuts, max_files=None):
+def _cluster_hit_times(T):
+    import awkward as ak
+    return ak.flatten(T["Cluster_HitT"].array(), axis=1)
+
+
+def extract_michel_mc(mc_dirs, lookups, cuts, max_files=None, unique=False, norep=False):
     """Dirt-muon tag then a delayed cluster 200-5000 ns later (only clusters up to 5 us are read)."""
     import uproot
     fields = _fields(lookups)
-    rec = _blank(fields, ("ccb", "sample", "muon_pe"))
+    rec = _blank(fields, ("ccb", "sample", "muon_pe"), unique)
     pe_lo, pe_hi = cuts.get("muon_pe_extract", cuts.get("muon_pe", (900, 3600)))
     dt_lo, dt_hi = cuts.get("michel_dt_ns", (200, 5000))
     t_max = cuts.get("muon_t_max_ns", 150)
@@ -177,8 +207,10 @@ def extract_michel_mc(mc_dirs, lookups, cuts, max_files=None):
                 Trig = f["phaseIITriggerTree"]
                 EN2 = Trig["eventNumber"].array().to_numpy()
                 MRD2 = Trig["MRDhitT"].array()
+                HT1 = T["hitT"].array() if norep else None
             else:
                 (CEN, CPE, CCB, CT, CN, CH, Z1, PE1, ID1, TMC, NV1, EN2, MRD2) = _flatten_event_tree(f["Event"])
+                HT1 = _cluster_hit_times(f["Event"]) if norep else None
             f.close()
         except Exception as exc:
             print(f"  !! skipping {os.path.basename(path)}: {exc}", flush=True)
@@ -222,28 +254,33 @@ def extract_michel_mc(mc_dirs, lookups, cuts, max_files=None):
                     break
                 dt = CT[j] - CT[i]
                 if dt_lo < dt < dt_hi:
-                    _append(rec, summarise_cluster(ID1[j], PE1[j], lookups), fields,
+                    ids, pe = drop_repeat_hits(ID1[j], PE1[j], HT1[j]) if norep else (ID1[j], PE1[j])
+                    _append(rec, summarise_cluster(ids, pe, lookups), fields,
                             ccb=CCB[j], sample=sample, muon_pe=CPE[i])
+                    _append_unique(rec, ids, lookups, unique)
     print(f"  {dirt_muons} dirt muons -> {len(rec['ccb'])} Michel candidates", flush=True)
     return rec
 
 
-def extract_thru_data(path, lookups):
+def extract_thru_data(path, lookups, unique=False, norep=False):
     import uproot
     fields = _fields(lookups)
-    rec = _blank(fields, ("ccb", "up_pe", "down_pe"))
+    rec = _blank(fields, ("ccb", "up_pe", "down_pe"), unique)
     with uproot.open(path) as f:
         t = f["Muons"]
         hPE, hID = t["hitPE"].array(), t["hitID"].array()
+        hT = t["hitT"].array() if norep else None
         ccb = t["cluster_Qb"].array().to_numpy()
         up, down = t["upsteam_pe"].array().to_numpy(), t["downstream_pe"].array().to_numpy()
     for i in range(len(ccb)):
         ids = np.asarray(hID[i]).astype(np.int64)
-        _append(rec, summarise_cluster(ids, hPE[i], lookups), fields, ccb=ccb[i], up_pe=up[i], down_pe=down[i])
+        ids, pe = drop_repeat_hits(ids, hPE[i], hT[i]) if norep else (ids, hPE[i])
+        _append(rec, summarise_cluster(ids, pe, lookups), fields, ccb=ccb[i], up_pe=up[i], down_pe=down[i])
+        _append_unique(rec, ids, lookups, unique)
     return rec
 
 
-def extract_thru_mc(mc_dir, lookups, cuts=None):
+def extract_thru_mc(mc_dir, lookups, cuts=None, unique=False, norep=False):
     """tuning_MC_Data_agreement.ipynb cell 16 selection (brightest-cluster quirk kept).
     Steven's MC: phaseIITankClusterTree/phaseIITriggerTree (numMRDTracks == 1, MRDThrough[0]). Our MC TA output
     (ANNIEEventTreeMaker 'Event' tree): one MRD cluster with exactly one track and any MRDThrough, the data-side
@@ -253,7 +290,7 @@ def extract_thru_mc(mc_dir, lookups, cuts=None):
     cuts = cuts or {}
     t_max = cuts.get("t_max_ns", 150)
     fields = _fields(lookups)
-    rec = _blank(fields, ("ccb", "up_pe", "down_pe"))
+    rec = _blank(fields, ("ccb", "up_pe", "down_pe"), unique)
     files = sorted(f for f in os.listdir(mc_dir) if f.endswith(".root") and os.path.isfile(os.path.join(mc_dir, f)))
     for count, fname in enumerate(files):
         with uproot.open(os.path.join(mc_dir, fname)) as f:
@@ -274,12 +311,14 @@ def extract_thru_mc(mc_dir, lookups, cuts=None):
                 EN2 = Trig["eventNumber"].array().to_numpy()
                 one_trk = Trig["numMRDTracks"].array().to_numpy() == 1
                 THRU = [len(x) > 0 and bool(x[0]) for x in Trig["MRDThrough"].array()]
+                HT1 = T["hitT"].array() if norep else None
             else:
                 E = f["Event"]
                 (CEN, CPE, CCB, CT, CN, CH, Z1, PE1, ID1, TMC, NV1, EN2, _) = _flatten_event_tree(E)
                 m = E.arrays(["NumClusterTracks", "MRDThrough"])
                 one_trk = ak.to_numpy(ak.any(m.NumClusterTracks == 1, axis=1))
                 THRU = ak.to_numpy(ak.any(m.MRDThrough, axis=1)).tolist()
+                HT1 = _cluster_hit_times(E) if norep else None
         ntrk = dict(zip(EN2, one_trk))
         thru = dict(zip(EN2, THRU))
         n_clusters = len(CEN)
@@ -300,8 +339,10 @@ def extract_thru_mc(mc_dir, lookups, cuts=None):
             z, pe = np.asarray(Z1[i]), np.asarray(PE1[i])
             if float(np.dot(z, pe)) < 0:
                 continue
-            _append(rec, summarise_cluster(ID1[i], PE1[i], lookups), fields,
+            ids, pe1 = drop_repeat_hits(ID1[i], PE1[i], HT1[i]) if norep else (ID1[i], PE1[i])
+            _append(rec, summarise_cluster(ids, pe1, lookups), fields,
                     ccb=CCB[i], up_pe=float(pe[z <= 0].sum()), down_pe=float(pe[z > 0].sum()))
+            _append_unique(rec, ids, lookups, unique)
         print(f"  {count + 1}/{len(files)} {fname}: {len(rec['ccb'])} thru muons so far", flush=True)
     return rec
 
@@ -441,6 +482,8 @@ def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
     out = ctx.parquet_dir
     out.mkdir(parents=True, exist_ok=True)
     parts = a.parts.split(",")
+    uniq = bool(cuts.get("count_unique_pmts", False))
+    norep = bool(cuts.get("exclude_repeat_hits", False))
 
     if "ambe" in parts:
         print("=== AmBe data ===", flush=True)
@@ -451,19 +494,19 @@ def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
               out / "ambe_mc.npz")
     if "michel" in parts and inp.get("michel_data"):
         print("=== Michel data ===", flush=True)
-        _save(extract_michel_data(inp["michel_data"], lookups), out / "michel_data.npz")
+        _save(extract_michel_data(inp["michel_data"], lookups, uniq, norep), out / "michel_data.npz")
         print("=== Michel MC ===", flush=True)
-        _save(extract_michel_mc(inp["michel_mc_dirs"], lookups, cuts.get("michel_mc", {}), a.max_files),
+        _save(extract_michel_mc(inp["michel_mc_dirs"], lookups, cuts.get("michel_mc", {}), a.max_files, uniq, norep),
               out / "michel_mc.npz")
     if "thru" in parts and inp.get("thru_data"):
         print("=== through-going data ===", flush=True)
-        _save(extract_thru_data(inp["thru_data"], lookups), out / "thru_data.npz")
+        _save(extract_thru_data(inp["thru_data"], lookups, uniq, norep), out / "thru_data.npz")
         print("=== through-going MC ===", flush=True)
         if inp.get("thru_mc_dirs"):
-            parts_ = [extract_thru_mc(d, lookups, cuts.get("thru_mc", {})) for d in inp["thru_mc_dirs"]]
+            parts_ = [extract_thru_mc(d, lookups, cuts.get("thru_mc", {}), uniq, norep) for d in inp["thru_mc_dirs"]]
             for si, r_ in enumerate(parts_):
                 r_["sample"] = [si] * len(r_["ccb"])
             rec = {k: [v for r_ in parts_ for v in r_[k]] for k in parts_[0]}
         else:
-            rec = extract_thru_mc(inp["thru_mc_dir"], lookups, cuts.get("thru_mc", {}))
+            rec = extract_thru_mc(inp["thru_mc_dir"], lookups, cuts.get("thru_mc", {}), uniq, norep)
         _save(rec, out / "thru_mc.npz")

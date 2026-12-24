@@ -89,6 +89,7 @@ COMMANDS: dict[tuple[str, str], str] = {
     ("plots", "overlaysteps"):  "ambe.plots.overlay_steps:cli",
     ("tune", "extract"):        "ambe.tuning.doran_inputs:cli",
     ("tune", "chi2"):           "ambe.tuning.chi2:cli",
+    ("tune", "mtscan"):         "ambe.tuning.chi2:cli_mtscan",
     ("tune", "meanratio"):      "ambe.tuning.chi2:cli_meanratio",
     ("tune", "qefile"):         "ambe.tuning.qefile:cli",
     ("tune", "compare"):        "ambe.tuning.chi2:cli_compare",
