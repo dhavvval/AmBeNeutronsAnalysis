@@ -67,7 +67,10 @@ class AmBeNeutronAnalyzer:
             'amplitude_bounds': (0, np.inf),
             'thermal_bounds': (0.1, 10.0),
             'capture_bounds': (10.0, 70.0),
-            'background_bounds': (0, 15.0)
+            'background_bounds': (0, 15.0),
+            # Error given to an empty fit bin. 1e-10 (historical) pins the curve to 0 in that bin; 1.0 is the
+            # usual least-squares choice. Set fit_params.empty_bin_error to change it.
+            'empty_bin_error': 1e-10,
         }
 
         
@@ -444,11 +447,11 @@ class AmBeNeutronAnalyzer:
         plt.close()
 
         plt.figure(figsize=(10, 6))
-        plt.hist(EventID, bins=range(1, 10, 1), edgecolor='blue', 
+        plt.hist(EventTime, bins=range(1, 10, 1), edgecolor='blue', 
                 color="lightblue", linewidth=0.5, align='left', density=False, log=True)
         plt.xlabel('Neutron multiplicity for Events')
         plt.ylabel('Counts')
-        plt.title(f'{self.selection_label}\nNeutron multiplicity per trigger, {self.campaign_label}, source position ({sx}, {sy}, {sz})')
+        plt.title(f'{self.selection_label}\nNeutron multiplicity per candidate-bearing trigger, {self.campaign_label}, source position ({sx}, {sy}, {sz})')
         plt.tight_layout()
         pdf.savefig(bbox_inches='tight')
         #plt.show()
@@ -559,7 +562,7 @@ class AmBeNeutronAnalyzer:
         xdata = bin_centers[start_indices:end_indices]
         ydata = counts[start_indices:end_indices]
         ydata_errors = np.sqrt(ydata)
-        ydata_errors[ydata_errors == 0] = 1e-10
+        ydata_errors[ydata_errors == 0] = self.fitting_config['empty_bin_error']
 
         model = ExponentialGaussianModel(prefix='emg_', nan_policy='propagate') + ConstantModel(prefix='const_')
         center_guess = xdata[np.argmax(ydata)]
@@ -644,7 +647,7 @@ class AmBeNeutronAnalyzer:
         xdata = bin_centers[fit_mask]
         ydata = counts[fit_mask]
         ydata_errors = np.sqrt(ydata)
-        ydata_errors[ydata_errors == 0] = 1e-10
+        ydata_errors[ydata_errors == 0] = self.fitting_config['empty_bin_error']
 
         return xdata, ydata, ydata_errors, counts, bin_centers
 
@@ -1136,6 +1139,76 @@ def run(ctx, argv=None):
     if analyzer.capture_fit_rows:
         pd.DataFrame(analyzer.capture_fit_rows).to_csv(ctx.csv_path("capture_time_fits"), index=False)
     print(f"[plots.basic] wrote {out_pdf}")
+    write_per_trigger_multiplicity(ctx, analyzer)
+
+
+def per_trigger_multiplicity(event_index: pd.DataFrame, runs_by_position: Dict) -> pd.DataFrame:
+    """Neutron candidates per AmBe trigger (cosmic-vetoed triggers out), zero bin included, summed over the runs
+    at each source position. One row per (position, multiplicity)."""
+    from ..efficiency_extraction.efficiency_fit import build_multiplicity
+    ok = ~event_index["is_cosmic"].astype(bool)
+    n_bins = int(event_index.loc[ok, "n_accepted_clusters"].max()) + 1 if ok.any() else 1
+    have = set(event_index["run"].unique())
+    rows = []
+    for (x, y, z), runs in sorted(runs_by_position.items()):
+        runs = [r for r in sorted(runs) if r in have]
+        if not runs:
+            continue
+        counts = sum(build_multiplicity(event_index, r, n_bins=max(n_bins, 2)).counts for r in runs)
+        for k, c in enumerate(counts):
+            rows.append(dict(x_pos=x, y_pos=y, z_pos=z, runs=" ".join(map(str, runs)), multiplicity=k,
+                             triggers=int(c)))
+    return pd.DataFrame(rows)
+
+
+def plot_per_trigger_multiplicity(mult: pd.DataFrame, out_pdf: str, selection_label: str, campaign_label: str):
+    with PdfPages(out_pdf) as pdf:
+        for (x, y, z), g in mult.groupby(["x_pos", "y_pos", "z_pos"], sort=True):
+            k, n = g["multiplicity"].to_numpy(), g["triggers"].to_numpy(float)
+            fig, axs = plt.subplots(1, 2, figsize=(12, 5))
+            for ax, log in zip(axs, (False, True)):
+                ax.errorbar(k, np.where(n > 0, n, np.nan), np.sqrt(n), fmt="o", color="k", ms=4, capsize=0)
+                ax.set_xticks(k)
+                ax.set_xlabel("Neutron candidates per AmBe trigger")
+                ax.set_ylabel("AmBe triggers")
+                if log:
+                    ax.set_yscale("log")
+            fig.suptitle(f"{selection_label}\nNeutron multiplicity per AmBe trigger, zero bin included, "
+                         f"{campaign_label}, source position ({x:g}, {y:g}, {z:g}), runs {g['runs'].iloc[0]}, "
+                         f"{int(n.sum()):,} triggers")
+            fig.tight_layout()
+            pdf.savefig(fig, bbox_inches="tight")
+            plt.close(fig)
+
+
+def write_per_trigger_multiplicity(ctx, analyzer) -> None:
+    """Additive output next to basic_plots: csv + pdf `basic_multiplicity_per_trigger`, from inputs.event_index.
+    The basic_plots pages count candidate-bearing triggers only and apply the plot-only hits cut; this does neither."""
+    from ..io import resolve_inputs
+    from ..efficiency_extraction.efficiency_fit import load_event_index
+    if not ctx.inputs.get("event_index"):
+        print("[plots.basic] no inputs.event_index: per-trigger multiplicity (zero bin) skipped")
+        return
+    try:
+        paths = resolve_inputs(ctx.inputs["event_index"])
+    except FileNotFoundError:
+        paths = []
+    if not paths:
+        print("[plots.basic] inputs.event_index matches no file: per-trigger multiplicity skipped")
+        return
+    runs_by_position = {k: {int(r) for df in dfs for r in df["run"].unique()}
+                        for k, dfs in analyzer.source_groups.items()}
+    want = set().union(*runs_by_position.values()) if runs_by_position else set()
+    ei = load_event_index(paths)
+    ei = ei[ei["run"].isin(want)]
+    mult = per_trigger_multiplicity(ei, runs_by_position)
+    if mult.empty:
+        print("[plots.basic] no EventIndex rows for the candidate runs: per-trigger multiplicity skipped")
+        return
+    mult.to_csv(ctx.csv_path("basic_multiplicity_per_trigger"), index=False)
+    out = str(ctx.plot_path("basic_multiplicity_per_trigger", "pdf"))
+    plot_per_trigger_multiplicity(mult, out, analyzer.selection_label, analyzer.campaign_label)
+    print(f"[plots.basic] wrote {out}")
 
 
 def cli(ctx, argv=None):

@@ -115,8 +115,10 @@ class AmBeNeutronProcessing:
             # new PMT - Port 1
             5824:(0, 100, -75), 5825:(0, 0, -75),  5826:(0, -100, -75), 5828:(0, -100, -75),
 
-            # Outside the tank without source
+            # Outside the tank: 5743 housing without source; 5778/5779 source outside (hall corner)
             5743: (0, 328, 0), 5778: (0, 328, 0), 5779: (0, 328, 0),
+            # Source 1.5 m above the central port (user 2026-12-09)
+            5848: (0, 150, 0),
 
             # Background/no-source runs (no AmBe source present anywhere; detector-only trigger)
             6254: (0, 328, 0), 6256: (0, 328, 0),  # placeholder coord reused

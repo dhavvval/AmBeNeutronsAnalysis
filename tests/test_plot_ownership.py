@@ -58,7 +58,7 @@ def waveform_products(tmp_path):
                           "accepted": [False, False, True, False, False, True]})
     frame.to_csv(path, index=False)
     ctx = SimpleNamespace(inputs={"waveform_features": str(path)},
-                          extra={"stage1": {"ic_min": 700, "ic_max": 1200}})
+                          extra={"stage1": {"ic_min": 700, "ic_max": 1200, "tag": "example"}})
     return path, frame, ctx
 
 
@@ -75,6 +75,15 @@ def test_waveform_overlay_rejects_mismatched_saved_gate(waveform_products):
     frame.to_csv(path, index=False)
     with pytest.raises(ValueError, match="saved gate differs"):
         waveform_cuts.load_features(ctx, 123)
+
+
+def test_waveform_overlay_reference_tag_is_not_regated(waveform_products):
+    path, frame, ctx = waveform_products
+    frame.loc[1, "accepted"] = True
+    frame.to_csv(path, index=False)
+    ctx.extra["stage1"]["tag"] = "other"
+    data = waveform_cuts.load_features(ctx, 123)
+    assert not data.attrs["own_tag"]
 
 
 def test_waveform_overlay_rejects_empty_products(waveform_products):
@@ -142,6 +151,13 @@ def test_efficiency_plot_passes_numerical_config_to_shared_fitter(monkeypatch):
     assert fit_calls["data"]["n_bootstrap"] == 12
 
 
+def test_presentation_adapters_import_the_shared_capture_model():
+    from scripts.presentation import boxcut_v4_campaign, boxcut_v4_appendix
+    from scripts.presentation import ccinc_v3_ambe_closure as closure
+    assert closure.fit_neutcapture is basic.fit
+    assert (closure.TAU_LO, closure.TAU_HI) == basic.AmBeNeutronAnalyzer().fitting_config["capture_bounds"]
+
+
 def test_stageab_uses_shared_fit_without_patching_lmfit(capture_times, tmp_path, monkeypatch):
     import lmfit
     from ambe.diagnostics import capture_time_stageAB_from_parquet as stage
@@ -160,3 +176,15 @@ def test_stageab_uses_shared_fit_without_patching_lmfit(capture_times, tmp_path,
     expected = basic.fit(capture_times, False, "lmfit")
     assert table.Tau.iloc[0] == pytest.approx(expected["tau"])
     assert table.Tau_err.iloc[0] == pytest.approx(expected["tau_err"])
+
+
+def test_styled_capture_page_uses_shared_fit(capture_times):
+    from scripts.presentation import make_presentable_optics_rf_plots as styled
+    analyzer = basic.AmBeNeutronAnalyzer()
+    pages = []
+    pdf = SimpleNamespace(savefig=lambda fig: pages.append(True))
+    result = styled._fit_and_plot_capture(pdf, analyzer, capture_times, "Synthetic sample")
+    expected = basic.fit(capture_times, False, "lmfit")
+    assert len(pages) == 1
+    assert result["tau"] == pytest.approx(expected["tau"])
+    assert result["tau_err"] == pytest.approx(expected["tau_err"])
