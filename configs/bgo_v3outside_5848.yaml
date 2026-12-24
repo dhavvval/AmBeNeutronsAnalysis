@@ -1,0 +1,36 @@
+run_name: bgo_v3outside_5848
+description: "BGO + small-PMT activity with the source outside the water: 5848 (1.5 m above the central port), 5778/5779 (outside, hall corner), 5743 (housing, no source). prod1208 TA 052f264 (ambe plots bgoactivity)"
+campaign: "AmBe 2.0v3 era (Aug-Oct 2025)"
+
+inputs: {}
+
+bgo_activity:
+  # prod1208 grid outputs (scratch); the 5848 tail job (p113-115, keeps p115) writes to the _tail tree
+  waveform_dirs:
+    - /pnfs/annie/scratch/users/dajana/AmBe_EBprod1208
+    - /pnfs/annie/scratch/users/dajana/AmBe_EBprod1208_tail
+  # runs < 5870: PMTDataDecoder keeps slot 15 ch 1 as BRF and ch 2 as RWM; the BGO pulse is in BRF_ (checked on 5780, 12/09)
+  record_prefix: BRF_
+  bkg_run: 5743
+  workers: 3
+  gap_s: 30.0
+  late_thr_adc: 7.0        # same level as second_pulse: baseline + sigma + 7 ADC
+  big_pulse_adc: 30.0
+  late_start_us: 3.0       # afterpulses sit at 1.6-3 us after the main pulse
+  # --synthesis / --icplots (12/10 plan)
+  gain_ref: 5778           # gain-matched rates are scaled to this run's 4.4 MeV peak / muon bump / cosmic-tail gain
+  campaign_label: "AmBe 2.0v3 era"
+  # tagger MC (WCSim tagger branch, isotropic AmBe neutrons, source in the tank centre); read only
+  mc_neutron_features: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/tagger_ic_datamc_port5_y0/parquet/mc_neutron_features.parquet
+  mc_neutron_generated: 50000
+  mc_delayed_thr_frac: 0.6667   # MC self-trigger 10 mV / 15 mV 4.4 MeV pulse -> data threshold = 0.667 x median main-pulse amplitude
+  mc_emul_thr_mcmv: 11.6        # tagger campaign DAQ-threshold emulation (0.776 x 4.4 MeV pulse height)
+  mc_gamma44_features: /exp/annie/app/users/dajana/AmBeNeutronsAnalysis/ambe_output/tagger_ic_datamc_port5_y0/parquet/mc_gamma44_features.parquet
+  mc_gamma44_generated: 50000
+  mc_gamma44_cone_weight: 0.0219   # 17 deg cone solid-angle fraction (tagger OVERVIEW sec. 2)
+  # sql_s = stop - start from ANNIE_SQL_RUNS.txt (runconfig 43 for all four; SQL notes empty)
+  runs:
+    5743: {role: nosource, label: "5743 housing, no source", sql_s: 76158}
+    5778: {role: outside, label: "5778 source outside (corner)", sql_s: 240774}
+    5779: {role: outside, style: outside2, label: "5779 source outside (corner)", sql_s: 91266}
+    5848: {role: above, label: "5848 source 1.5 m above port 5", sql_s: 80167}

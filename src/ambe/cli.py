@@ -82,6 +82,8 @@ COMMANDS: dict[tuple[str, str], str] = {
     ("plots", "clustereff"):    "ambe.plots.clustereff:cli",
     ("plots", "prvalidation"):  "ambe.plots.pr_validation:cli",
     ("plots", "pulseshape"):    "ambe.plots.pulse_shape:cli",
+    ("plots", "taggerdatamc"):  "ambe.plots.tagger_datamc:cli",
+    ("plots", "bgoactivity"):   "ambe.plots.bgo_activity:cli",
     ("plots", "overlaysteps"):  "ambe.plots.overlay_steps:cli",
     ("pipeline", "mc"):         "ambe.pipeline:run_mc",
     ("pipeline", "data"):       "ambe.pipeline:run_data",
