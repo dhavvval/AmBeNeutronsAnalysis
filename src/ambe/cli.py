@@ -62,6 +62,7 @@ COMMANDS: dict[tuple[str, str], str] = {
     ("plots", "provenance"):    "ambe.plots.provenance_deck:cli",
     ("plots", "clustertruth"):  "ambe.plots.cluster_truth:cli",
     ("plots", "windowcompare"): "ambe.plots.window_compare:cli",
+    ("plots", "ccdelayed"):     "ambe.plots.cc_delayed:cli",
     ("plots", "efficiency"):    "ambe.efficiency_extraction.efficiency_thesis:cli",
     # Waveform-stage companion to `plots efficiency`: the Stage-1 AmBe small-PMT
     # selection, and whether the no-source run's flat background can be subtracted
@@ -81,6 +82,7 @@ COMMANDS: dict[tuple[str, str], str] = {
     ("plots", "clustereff"):    "ambe.plots.clustereff:cli",
     ("plots", "prvalidation"):  "ambe.plots.pr_validation:cli",
     ("plots", "pulseshape"):    "ambe.plots.pulse_shape:cli",
+    ("plots", "overlaysteps"):  "ambe.plots.overlay_steps:cli",
     ("pipeline", "mc"):         "ambe.pipeline:run_mc",
     ("pipeline", "data"):       "ambe.pipeline:run_data",
 }
