@@ -126,7 +126,6 @@ def cluster_triggers(hits: pd.DataFrame, cfc: pd.DataFrame, mc_ctx: RunContext,
     from ..mc.capture_truth import DEFAULTS, CLUSTER_FEATURES, label_event
     from ..mc.cluster_features import compute_cluster_features, load_geometry
     cfg = {**DEFAULTS, **(mc_ctx.extra.get("capture_truth", {}) or {})}
-    cfg["peak"] = {**DEFAULTS["peak"], **(cfg.get("peak") or {})}
     feat = dict(mc_ctx.extra.get("features", {}) or {}, _source_pos_m=None)
     gb = mc_ctx.extra.get("geometry", {}) or {}
     geo = load_geometry(gb.get("pmt_geometry"), gb.get("timing_offsets"),

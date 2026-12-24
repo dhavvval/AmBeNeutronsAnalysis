@@ -1061,7 +1061,6 @@ def build_hitcorr(mc: RunContext, tag: str, methods: list, qmap, dead: list, val
     import pyarrow.parquet as pq
     from ..mc import capture_truth as ct
     cfg = {**ct.DEFAULTS, **(mc.extra.get("capture_truth", {}) or {})}
-    cfg["peak"] = {**ct.DEFAULTS["peak"], **(cfg.get("peak") or {})}
     cfg["_full_window"] = False
     blk = mc.extra.get("clusterindex") or {}
     pulses = mc.parquet_path(f"{mc.run_name}__pulses")

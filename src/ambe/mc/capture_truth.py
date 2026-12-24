@@ -50,7 +50,7 @@ from typing import Iterable, Optional
 import numpy as np
 import pandas as pd
 
-from ..clustering.peak_finder import SOL_WATER
+from .optics import SOL_WATER
 from ..context import RunContext
 from . import clock as mc_clock
 
@@ -78,16 +78,13 @@ DEFAULTS = dict(
     hit_window_ns=(-20.0, 80.0),  # a neutron-lineage hit belongs to a capture in this window
     min_cap_hits=3,          # a capture "contributes" to a cluster with >= this many hits
     min_visible_hits=5,      # a capture counts in the recall denominator above this
-    nms_ns=50.0,             # time-NMS merge for the *_nms methods
-    peak=dict(twidth_ns=20.0, nhitsth=6, t_min_sep_ns=50.0),
+    nms_ns=50.0,             # time-NMS merge for clusterfinder_nms
     object_gap_ns=200.0,     # particle mode: split one particle's light at gaps longer than this
     nu_smear_m=0.30,         # per-axis smear of the true neutrino vertex (INIT stand-in)
     window_ns=None,          # [t_lo, t_hi] for captures; None -> from the residual filter
     lowpe_cut=1.0,           # unmatched hits below this PE are counted in comp_untraced_lowpe
     michel_min_delay_ns=100.0,  # --hit-window full: muon-child light this long after the muon is a Michel
     michel_ref="muon",          # delay measured from the muon's first light (muon) or the event's first physics hit (event)
-    optics_scan=dict(min_samples=[4, 5, 6, 8, 10, 12], xi=[0.01, 0.02, 0.05, 0.1],
-                     t_unit_ns=[10, 25, 50, 100], nms=[False, True]),
 )
 
 
@@ -454,28 +451,20 @@ def match_clusters_to_objects(lbl: dict, obj: np.ndarray, objs: pd.DataFrame,
 def label_event(df_ev: pd.DataFrame, df_cl: Optional[pd.DataFrame], methods: list,
                 feat: dict, cfg: dict, ref_m: Optional[np.ndarray],
                 cf_hits: Optional[pd.DataFrame] = None) -> dict:
-    """Cluster labels per method for one event (same membership as production).
-    With capture_truth.cf_membership: exact, clusterfinder is {cluster id: mask} from cf_hits."""
-    from ..clustering.peak_finder import find_time_peaks, merge_clusters_in_time
-    from .optics import run_optics_on_event, assign_clusterfinder_labels, _prefilter_hits
+    """Cluster labels per method for one event (same membership as production): clusterfinder, and
+    clusterfinder_nms (Python time-NMS, used by the data-side randoms and Data/MC clustering tools).
+    With capture_truth.cf_membership: exact, clusterfinder is {cluster id: mask} from cf_hits.
+    The Python OPTICS and time-peak methods and their scans are on the archive branch archive/full-20261224."""
+    from ..clustering.peak_finder import merge_clusters_in_time
+    from .optics import assign_clusterfinder_labels
 
+    other = [m for m in methods if m not in ("clusterfinder", "clusterfinder_nms")]
+    if other:
+        raise SystemExit(f"[capture] methods {other} are on the archive branch archive/full-20261224; "
+                         "use clusterfinder (or clusterfinder_nms)")
     t = df_ev["t"].to_numpy(float)
     lbl = {}
-    need_opt = any(m in ("optics", "optics_nms") for m in methods)
-    need_cf = any(m.startswith("clusterfinder") for m in methods)
-    if need_opt:
-        pref = float(feat.get("hit_prefilter_ns", 0.0))
-        df_opt = _prefilter_hits(df_ev, df_cl, pref) if pref > 0 else df_ev
-        lo = run_optics_on_event(df_opt, min_samples=int(feat.get("min_samples", 8)),
-                                 xi=float(feat.get("xi", 0.10)),
-                                 t_unit_ns=float(feat.get("t_unit_ns", 25.0)),
-                                 source_pos_m=feat.get("_source_pos_m"))
-        if len(df_opt) < len(df_ev):
-            full = np.full(len(df_ev), -1, int)
-            full[df_opt.index] = lo
-            lo = full
-        lbl["optics"] = lo
-    if need_cf and cfg.get("cf_membership", "window") == "exact":
+    if cfg.get("cf_membership", "window") == "exact":
         if "clusterfinder_nms" in methods:
             raise SystemExit("[capture] cf_membership: exact supports method clusterfinder only "
                              "(the ToolAnalysis time merge replaces the Python NMS)")
@@ -483,113 +472,17 @@ def label_event(df_ev: pd.DataFrame, df_cl: Optional[pd.DataFrame], methods: lis
             raise SystemExit("[capture] cf_membership: exact but no ClusterFinder hit lists were passed "
                              "for an event with clusters (__clusterfinder_hits.parquet)")
         lbl["clusterfinder"] = exact_cf_masks(df_ev, cf_hits)
-    elif need_cf:
+    elif methods:
         lbl["clusterfinder"] = (assign_clusterfinder_labels(df_ev, df_cl)
                                 if df_cl is not None and len(df_cl)
                                 else np.full(len(df_ev), -1, int))
-    for base in ("optics", "clusterfinder"):
-        if f"{base}_nms" in methods:
-            lbl[f"{base}_nms"] = merge_clusters_in_time(lbl[base], t, cfg["nms_ns"])
-    xyz = df_ev[["x", "y", "z"]].to_numpy(float)
-    pk = cfg["peak"]
-    if "peak" in methods:
-        lbl["peak"], _ = find_time_peaks(t, xyz=xyz, pmt=df_ev["pmtID"].to_numpy(int),
-                                         pe=df_ev["pe"].to_numpy(float), ref_m=None, **pk)
-    if "peak_tof" in methods and ref_m is not None:
-        lbl["peak_tof"], _ = find_time_peaks(t, xyz=xyz, pmt=df_ev["pmtID"].to_numpy(int),
-                                             pe=df_ev["pe"].to_numpy(float), ref_m=ref_m, **pk)
-    for m in methods:
-        op = parse_optics_scan(m)
-        if op is None:
-            continue
-        pref = float(feat.get("hit_prefilter_ns", 0.0))
-        df_opt = _prefilter_hits(df_ev, df_cl, pref) if pref > 0 else df_ev
-        lo = run_optics_on_event(df_opt, min_samples=op["min_samples"], xi=op["xi"],
-                                 t_unit_ns=op["t_unit_ns"], source_pos_m=feat.get("_source_pos_m"))
-        if len(df_opt) < len(df_ev):
-            full = np.full(len(df_ev), -1, int)
-            full[df_opt.index] = lo
-            lo = full
-        lbl[m] = merge_clusters_in_time(lo, t, cfg["nms_ns"]) if op["nms"] else lo
-    for m in methods:
-        sp = parse_scan_method(m)
-        if sp is None or (sp.pop("_tof") and ref_m is None):
-            continue
-        clean = sp.pop("_clean")
-        if clean:
-            sp.update((cfg.get("peak_scan") or {}).get("clean_params",
-                                                       {"pe_max": 10.0, "deadtime_ns": 1000.0}))
-        lbl[m], _ = find_time_peaks(t, xyz=xyz, pmt=df_ev["pmtID"].to_numpy(int),
-                                    pe=df_ev["pe"].to_numpy(float),
-                                    ref_m=ref_m if m.endswith("_tof") else None, **sp)
+    if "clusterfinder_nms" in methods:
+        lbl["clusterfinder_nms"] = merge_clusters_in_time(lbl["clusterfinder"], t, cfg["nms_ns"])
     return {m: lbl[m] for m in methods if m in lbl}
-
-
-_SCAN = re.compile(r"^peak_tw(\d+(?:\.\d+)?)_n(\d+)_s(\d+(?:\.\d+)?)(_clean)?(_tof)?$")
-
-
-def parse_scan_method(name: str) -> Optional[dict]:
-    """'peak_tw20_n6_s50[_clean][_tof]' -> find_time_peaks kwargs (+ _clean/_tof flags)."""
-    m = _SCAN.match(name)
-    if not m:
-        return None
-    return dict(twidth_ns=float(m.group(1)), nhitsth=int(m.group(2)),
-                t_min_sep_ns=float(m.group(3)), _clean=bool(m.group(4)), _tof=bool(m.group(5)))
-
-
-_OSCAN = re.compile(r"^optics_ms(\d+)_xi(\d+(?:\.\d+)?)_tu(\d+(?:\.\d+)?)(_nms)?$")
-
-
-def parse_optics_scan(name: str) -> Optional[dict]:
-    """'optics_ms8_xi0.02_tu25[_nms]' -> run_optics_on_event kwargs (+ nms flag)."""
-    m = _OSCAN.match(name)
-    if not m:
-        return None
-    return dict(min_samples=int(m.group(1)), xi=float(m.group(2)), t_unit_ns=float(m.group(3)),
-                nms=bool(m.group(4)))
-
-
-def optics_scan_methods(cfg: dict) -> list:
-    sc = cfg["optics_scan"]
-    return [f"optics_ms{ms}_xi{xi:g}_tu{tu:g}{'_nms' if nms else ''}"
-            for ms in sc["min_samples"] for xi in sc["xi"] for tu in sc["t_unit_ns"]
-            for nms in sc["nms"]]
-
-
-def scan_methods(cfg: dict) -> list:
-    sc = cfg.get("peak_scan", {}) or {}
-    out = []
-    for tw in sc.get("twidth_ns", [10, 14, 20, 30, 40]):
-        for nh in sc.get("nhitsth", [4, 5, 6, 7, 8]):
-            for sep in sc.get("t_min_sep_ns", [50, 100]):
-                for clean in sc.get("clean", [False, True]):
-                    for tof in sc.get("tof", [False, True]):
-                        out.append(f"peak_tw{tw:g}_n{nh}_s{sep:g}"
-                                   f"{'_clean' if clean else ''}{'_tof' if tof else ''}")
-    return out
 
 
 CLUSTER_FEATURES = ("pe_total", "pe_balance", "charge_bal_legacy", "sigma_t", "sigma_t_mad",
                     "spatial_rms", "d_wall", "n_hits_early")
-
-
-def scan_table(cl: pd.DataFrame, per_obj: pd.DataFrame, methods: list) -> pd.DataFrame:
-    """One row per scanned method: capture-object recall plus capture-cluster purity."""
-    ob = per_obj[per_obj.method.isin(methods) & (per_obj.obj_class == "n_capture")]
-    t = ob.groupby("method")[["found", "split", "merged_into_other", "hit_completeness"]].mean()
-    c = cl[cl.method.isin(methods)]
-    n_ev = max(cl.eventID.nunique(), 1)
-    cap = c[c.tag == "n_capture"]
-    lab = (cap.n_hits - cap.comp_untraced).clip(lower=1)
-    g = cap.assign(pur=cap.n_owner_hits / cap.n_hits, pur_lab=cap.n_owner_hits / lab).groupby("method")
-    t = t.join(g.size().rename("capture_clusters"))
-    t = t.join(g.pur.mean().rename("purity")).join(g.pur_lab.mean().rename("purity_labelled"))
-    t = t.join(g.n_neutrons.apply(lambda x: (x <= 1).mean()).rename("one_neutron"))
-    t = t.join(g.n_captures.apply(lambda x: (x >= 2).mean()).rename("two_plus_captures"))
-    dn = cap.groupby("method").apply(lambda d: d.comp_darknoise.sum() / max(d.n_hits.sum(), 1))
-    t = t.join(dn.rename("darknoise_share"))
-    nc = (c.assign(nc=~c.tag.eq("n_capture")).groupby("method").nc.sum() / n_ev)
-    return t.join(nc.rename("non_capture_clusters_per_event"))
 
 
 def _mad(x: np.ndarray) -> float:
@@ -1255,7 +1148,6 @@ def run(ctx: RunContext, args) -> None:
     from .cluster_features import load_geometry
 
     cfg = {**DEFAULTS, **(ctx.extra.get("capture_truth", {}) or {})}
-    cfg["peak"] = {**DEFAULTS["peak"], **(cfg.get("peak") or {})}
     cfg["_full_window"] = args.hit_window == "full"
     if getattr(args, "michel_ref", None):
         cfg["michel_ref"] = args.michel_ref
@@ -1373,10 +1265,6 @@ def run(ctx: RunContext, args) -> None:
         print(f"[capture] exact ClusterFinder membership: {len(ch):,} cluster hits")
         del ch
 
-    if args.scan_peak:
-        methods = methods + [m for m in scan_methods(cfg) if m not in methods]
-    if args.scan_optics:
-        methods = methods + [m for m in optics_scan_methods(cfg) if m not in methods]
     _G.update(ctx=ctx, cfg=cfg, feat=feat, methods=methods, pulses_path=str(pulses_path),
               caps=caps_by_key, clusters=clusters, cf_hits=cf_hits, nuv=nuv, window=win,
               offset_ns=off["offset_ns"], geo=geo, vertex=args.vertex,
@@ -1467,7 +1355,7 @@ def event_multiplicity(ctx: RunContext, cl: pd.DataFrame, ob: pd.DataFrame, caps
         v = nc[nc.n_hits >= k].groupby(key).cap_j.nunique().rename(f"n_visible_captures_{k}")
         ev = ev.merge(v.reset_index(), on=key, how="left")
     box = BoxSelection()
-    base = [m for m in cl.method.unique() if parse_scan_method(m) is None and parse_optics_scan(m) is None]
+    base = list(cl.method.unique())
     for m in base:
         g = cl[cl.method == m]
         tm, nh = g.t_med.to_numpy(float), g.n_hits.to_numpy(int)
@@ -1515,7 +1403,7 @@ def write_particle_outputs(ctx: RunContext, cl: pd.DataFrame, ob: pd.DataFrame, 
     chk = object_physics_checks(ob, cfg, win)
     _out(ctx, "truth_object_checks", tag, "csv").with_suffix(".json").write_text(
         json.dumps(chk, indent=2))
-    base = [m for m in cl.method.unique() if parse_scan_method(m) is None and parse_optics_scan(m) is None]
+    base = list(cl.method.unique())
     pd.set_option("display.width", 220)
     print(f"\n[capture] particle mode: {cl.eventID.nunique():,} events, {len(ob):,} objects "
           f"({dt:.0f}s)")
@@ -1524,29 +1412,12 @@ def write_particle_outputs(ctx: RunContext, cl: pd.DataFrame, ob: pd.DataFrame, 
     print(f"\n== cluster tags ({args.owner_rule}) ==\n"
           f"{per_tag[per_tag.method.isin(base)].round(3).to_string(index=False)}")
     print(f"\n== physics checks ==\n{json.dumps(chk, indent=2)}")
-    if args.scan_optics:
-        om = [m for m in cl.method.unique() if parse_optics_scan(m) or m in base]
-        so = scan_table(cl, per_obj, om)
-        so["score"] = (so.found * (1 - so.split) * (1 - so.merged_into_other)
-                       * so.one_neutron * so.purity_labelled)
-        so.to_csv(_out(ctx, "truth_object_optics_scan", tag, "csv"))
-        print(f"\n== OPTICS scan, top 10 by found x (1-split) x (1-merged) x one_neutron x purity ==\n"
-              f"{so.sort_values('score', ascending=False).head(10).round(4).to_string()}")
-    if args.scan_peak:
-        sc = per_obj[(~per_obj.method.isin(base)) & (per_obj.obj_class == "n_capture")]
-        sp = (cl[~cl.method.isin(base)].assign(non_capture=lambda d: ~d.tag.eq("n_capture"))
-              .groupby("method").non_capture.sum() / cl.eventID.nunique()).rename("non_capture_clusters_per_event")
-        sc = sc.groupby("method")[["found", "split", "merged_into_other", "hit_completeness"]
-                                  ].mean().join(sp)
-        sc.to_csv(_out(ctx, "truth_object_peak_scan", tag, "csv"))
-        print(f"\n== peak scan, n_capture objects (top 10 by found) ==\n"
-              f"{sc.sort_values('found', ascending=False).head(10).round(4).to_string()}")
 
 
 def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
     p = argparse.ArgumentParser(prog="ambe mc capture")
-    p.add_argument("--methods", default="optics,clusterfinder,optics_nms,clusterfinder_nms,"
-                                        "peak,peak_tof")
+    p.add_argument("--methods", default="clusterfinder",
+                   help="clusterfinder[,clusterfinder_nms] (the Python OPTICS and time-peak methods are on the archive branch)")
     p.add_argument("--max-files", type=int, default=None,
                    help="process only the first N row groups (one per ROOT file)")
     p.add_argument("--jobs", type=int, default=1)
@@ -1556,7 +1427,7 @@ def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
                    help="join the <tag>_g<i> shards of every row group (first --max-files) into <tag>")
     p.add_argument("--vertex", action="store_true",
                    help="also run the production feature/vertex fit on single-capture clusters")
-    p.add_argument("--vertex-methods", default="optics,clusterfinder,peak_tof",
+    p.add_argument("--vertex-methods", default="clusterfinder",
                    help="methods whose single-capture clusters get the vertex fit")
     p.add_argument("--geometry-frame", choices=["tank", "world_legacy"], default=None,
                    help="override geometry.frame (world_legacy = pre-fix features)")
@@ -1592,10 +1463,6 @@ def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
                         "also catches e+ from a below-threshold mu+, e.g. pi+ -> mu+ -> e+)")
     p.add_argument("--cluster-features", action="store_true",
                    help="particle mode: add f_<feature> columns (compute_cluster_features) per cluster")
-    p.add_argument("--scan-optics", action="store_true",
-                   help="particle mode: add the capture_truth.optics_scan grid of OPTICS methods")
-    p.add_argument("--scan-peak", action="store_true",
-                   help="particle mode: add the capture_truth.peak_scan grid of time-peak methods")
     p.add_argument("--low-memory", action="store_true",
                    help="per-event capture/cluster lookups as slices of one sorted frame instead of "
                         "one DataFrame per event (same outputs; needed for 1,250 files on an 11 GB gpvm)")
@@ -1604,10 +1471,10 @@ def cli(ctx: RunContext, argv: Optional[Iterable[str]] = None):
         p.error("--truth-unit particle needs --owner-rule")
     if a.overlay and a.hit_cleaning != "unmatched_lowpe":
         p.error("--overlay adds recorded data hits, so the MC side needs --hit-cleaning unmatched_lowpe")
-    if a.truth_unit == "capture" and (a.owner_rule or a.scan_peak or a.scan_optics or a.cluster_features):
-        p.error("--owner-rule/--scan-peak/--scan-optics/--cluster-features only apply to --truth-unit particle")
+    if a.truth_unit == "capture" and (a.owner_rule or a.cluster_features):
+        p.error("--owner-rule/--cluster-features only apply to --truth-unit particle")
     if a.groups and (a.max_files or a.merge_shards):
         p.error("--groups cannot be combined with --max-files or --merge-shards")
-    if a.merge_shards and (a.truth_unit != "particle" or not a.tag or a.scan_optics or a.scan_peak):
-        p.error("--merge-shards needs --truth-unit particle and --tag, without --scan-optics/--scan-peak")
+    if a.merge_shards and (a.truth_unit != "particle" or not a.tag):
+        p.error("--merge-shards needs --truth-unit particle and --tag")
     run(ctx, a)
